@@ -4,9 +4,9 @@ Last updated with the commit that added this file. Everything below was run by t
 
 | Area | State | Evidence |
 |---|---|---|
-| API logic (routes, validation, status codes) | Verified locally | `cd api && npm test`: 10 tests on the in-memory repository |
+| API logic (routes, validation, status codes) | Verified locally | `cd api && npm test`: 46 tests, 38 pass and 8 skip without a SQL Server (the skipped ones are the SQL integration tests, which run in CI). Every route is covered on the in-memory repository |
 | SQL Server repository and schema | Verified locally against SQL Server 2022 Developer | `DB_SERVER=... npm test`: 13 of 13, including transaction rollback, duplicate SKU, literal `%` search |
-| Flutter screens | Verified locally with widget tests | `cd app && flutter test`: 17 pass (`app_test.dart` x14 against a fake backend, `models_test.dart` x3). The old product-list tests were replaced |
+| Flutter screens | Verified locally with widget tests | `cd app && flutter test`: 18 pass (`app_test.dart` x15 against a fake backend, `models_test.dart` x3). The old product-list tests were replaced |
 | Flutter web + real demo API | Verified in a real browser (phase 6) | Headless Chrome drove the Flutter web build against `api/src/server.js` in demo mode seeded by `api/scripts/seed-demo.js`: all three roles, search, paging, validation, stock movement, reports, CSV download, users, audit, mobile width. Not run against SQL Server through the UI. |
 | Screenshots in `docs/screenshots` | Taken from the running web build in a browser | Synthetic demo data |
 | GitHub Actions CI | Jobs for API tests, Flutter tests and a SQL Server service container were added in phase 5 | The `sql` job applies `database/schema.sql` and runs the whole API suite, including the integration tests, against SQL Server 2022. Validation run: see the phase 5 row below |
@@ -42,10 +42,13 @@ Last updated with the commit that added this file. Everything below was run by t
 - App: a network failure on add or adjust failed silently. Now shows a message.
 - App: an unreadable quantity such as `abc` was sent as 0. Now rejected with a message before any request.
 
+## Change password (review round)
+- `POST /auth/change-password` `{currentPassword, newPassword}`: any signed-in role, new password 10-200 characters and different from the old one. A wrong current password answers 403 (not 401, so the app does not treat it as an expired session) and counts toward the same 5-attempt lockout as login (429). Audited as `user.password` with no secret in the detail. SQL side is one `UPDATE dbo.Users`; its integration test is skipped locally and runs in the CI `sql` job (not yet run on this change).
+- App: lock icon in the top bar opens a dialog with validation and Arabic error messages. Verified in a real browser against the demo API: wrong current password shows the error and keeps the dialog open, success shows a confirmation, the old password is then rejected at login and the new one works. Widget test covers the same.
+- Limit: tokens are stateless, so a token issued before the change stays valid until it expires (8 hours). Revoking them needs a token version column; not built.
+
 ## Remaining before this can be called production-ready
-1. Run the app on a real Android device or emulator and check keyboard handling (RTL and layout were checked in a browser only).
+1. Run the app on a real Android device or emulator and check keyboard handling (RTL and layout were checked in a browser only). The Build APK workflow exists; its result is not recorded here.
 2. Run `docker compose up` and fix whatever breaks.
-3. Run CI on the current code, and add the SQL tests to CI (a SQL Server service container).
-4. ~~Add authentication and rate limiting~~ done in phase 1 (API only). Set `AUTH_SECRET`; CORS is off unless `CORS_ORIGIN` is set (demo mode allows any origin). Rate limits are in memory, one process only.
-5. ~~Add pagination to `GET /products`~~ done in phase 3.
-6. ~~Add reports (valuation, movements, CSV)~~ done in phase 4 (API only).
+3. Products cannot be archived or deleted yet (needs a column and changes in about six SQL queries; not done because it cannot be verified without a SQL Server here).
+4. Authentication, rate limiting, pagination and reports are done (phases 1 to 4). Set `AUTH_SECRET`; CORS is off unless `CORS_ORIGIN` is set (demo mode allows any origin). Rate limits are in memory, one process only.

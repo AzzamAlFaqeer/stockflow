@@ -16,6 +16,8 @@ POST /auth/login
 Then: `Authorization: Bearer <token>` on every request below. No token or an expired/tampered token -> `401 { "error": "..." }`.
 `GET /auth/me` returns the current user (`{ "id", "username", "role" }`); useful to check a saved token on app start.
 
+`POST /auth/change-password` with `{ "currentPassword", "newPassword" }` (any role) changes your own password. 200 `{ "ok": true }`; 400 invalid or unchanged password (new one needs 10-200 characters); 403 wrong current password; 429 after 5 wrong attempts. Tokens issued earlier stay valid until they expire.
+
 Demo mode (the API started without `DB_SERVER`) has three users, all with password `demo-password-123`:
 `demo-admin`, `demo-manager`, `demo-viewer`. Against a real database the first admin is created from the
 `ADMIN_USERNAME` / `ADMIN_PASSWORD` environment variables on first start.

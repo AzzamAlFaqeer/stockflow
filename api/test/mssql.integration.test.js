@@ -43,3 +43,22 @@ test('sql: % and _ in a search match literally, not as wildcards', { skip }, asy
   assert.equal((await r.list(tag + ' 50%')).length, 1);
   assert.equal((await r.list(tag + ' 5_ off')).length, 0);
 });
+
+test('sql: users - create, duplicate username, case-insensitive lookup, last-admin guard', { skip }, async () => {
+  const r = await repo();
+  const name = 'it-' + Date.now();
+  const u = await r.createUser({ username: name, passwordHash: 'scrypt$x$y$z', role: 'admin' });
+  assert.equal(u.role, 'admin');
+  await assert.rejects(r.createUser({ username: name.toUpperCase(), passwordHash: 'h', role: 'viewer' }), (e) => e.status === 409);
+  const found = await r.findUserByUsername(name);
+  assert.equal(found.id, u.id);
+  assert.equal(found.passwordHash, 'scrypt$x$y$z');
+  assert.equal((await r.getUser(u.id)).passwordHash, undefined);
+  const second = await r.createUser({ username: name + '-b', passwordHash: 'h', role: 'viewer' });
+  assert.equal((await r.updateUser(second.id, { role: 'manager' })).role, 'manager');
+  await assert.rejects(r.updateUser(999999999, { role: 'viewer' }), (e) => e.status === 404);
+  // Demoting an admin works while another active admin exists, and is refused for the last one.
+  const admins = (await r.listUsers()).filter((x) => x.role === 'admin' && x.isActive);
+  for (const a of admins.slice(1)) await r.updateUser(a.id, { isActive: false });
+  await assert.rejects(r.updateUser(admins[0].id, { isActive: false }), (e) => e.status === 409);
+});

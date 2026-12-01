@@ -2,16 +2,23 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createApp } = require('../src/app');
 const { createMemoryRepo } = require('../src/repo.memory');
+const { hashPassword, signToken } = require('../src/auth');
+
+const SECRET = 'x'.repeat(32);
+const users = ['admin', 'manager', 'viewer'].map((role, i) => ({ id: i + 1, username: role, role, passwordHash: hashPassword('password-' + role) }));
 
 async function withServer(fn) {
   const repo = createMemoryRepo([
     { id: 1, sku: 'A-1', name: 'Alpha', price: 10, quantity: 2 },
     { id: 2, sku: 'B-1', name: 'Beta', price: 20, quantity: 50 },
-  ]);
-  const server = createApp(repo).listen(0);
+  ], users);
+  const server = createApp(repo, { authSecret: SECRET, corsOrigin: 'http://app.test' }).listen(0);
   const base = `http://127.0.0.1:${server.address().port}`;
-  const call = async (method, path, body) => {
-    const res = await fetch(base + path, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  // Calls as the manager by default; pass a role name, or null for no token.
+  const call = async (method, path, body, as = 'manager') => {
+    const headers = { 'content-type': 'application/json' };
+    if (as) headers.authorization = 'Bearer ' + signToken({ sub: users.find((u) => u.role === as).id }, SECRET, 600);
+    const res = await fetch(base + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
     return { status: res.status, body: res.status === 204 ? null : await res.json() };
   };
   try { await fn(call, base); } finally { server.close(); }
@@ -48,8 +55,8 @@ test('low-stock report', () => withServer(async (call) => {
   assert.equal((await call('GET', '/products/low-stock?threshold=abc')).status, 400);
 }));
 
-test('answers CORS preflight with 204', () => withServer(async (call) => {
-  const res = await call('OPTIONS', '/products');
+test('answers CORS preflight with 204 and no token', () => withServer(async (call) => {
+  const res = await call('OPTIONS', '/products', undefined, null);
   assert.equal(res.status, 204);
 }));
 

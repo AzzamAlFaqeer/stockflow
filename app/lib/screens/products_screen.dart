@@ -62,6 +62,32 @@ class _ProductsScreenState extends State<ProductsScreen> {
     });
   }
 
+  void _showHistory(Product p) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (_) => FutureBuilder<List<StockMovement>>(
+        future: widget.api.history(p.id),
+        builder: (_, snap) {
+          if (snap.connectionState != ConnectionState.done) return const SizedBox(height: 160, child: Center(child: CircularProgressIndicator()));
+          if (snap.hasError) return SizedBox(height: 160, child: Center(child: Text('${snap.error}')));
+          final rows = snap.data!;
+          return ListView(shrinkWrap: true, children: [
+            ListTile(title: Text('${p.name}: stock history', style: Theme.of(context).textTheme.titleMedium)),
+            if (rows.isEmpty) const ListTile(title: Text('No stock changes yet')),
+            for (final m in rows)
+              ListTile(
+                dense: true,
+                leading: Text(m.delta > 0 ? '+${m.delta}' : '${m.delta}',
+                    style: TextStyle(fontWeight: FontWeight.bold, color: m.delta > 0 ? Colors.green.shade800 : Colors.red.shade800)),
+                title: Text(m.reason ?? 'no reason given'),
+                subtitle: Text(m.createdAt.toLocal().toString().substring(0, 16)),
+              ),
+          ]);
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -97,6 +123,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 itemBuilder: (_, i) {
                   final p = items[i];
                   return ListTile(
+                    onTap: () => _showHistory(p),
                     title: Text(p.name),
                     subtitle: Text('${p.sku}  |  SAR ${p.price.toStringAsFixed(2)}'),
                     leading: Chip(

@@ -1,0 +1,67 @@
+{
+  "stopOnFailure": false,
+  "_comment": "StockFlow shot list (web build, in-memory demo API, synthetic demo users). A failed step saves FAILED-<shot> and prints the visible labels.",
+  "steps": [
+    {
+      "shot": "01-login.png",
+      "actions": []
+    },
+    {
+      "shot": "02-dashboard.png",
+      "actions": [
+        {
+          "type": {
+            "into": "اسم المستخدم",
+            "text": "demo-admin"
+          }
+        },
+        {
+          "type": {
+            "into": "كلمة المرور",
+            "text": "demo-password-123"
+          }
+        },
+        {
+          "tap": "تسجيل الدخول",
+          "settle": 3500
+        }
+      ]
+    },
+    {
+      "shot": "03-products.png",
+      "actions": [
+        {
+          "tapContains": "المنتجات",
+          "settle": 2000
+        }
+      ]
+    },
+    {
+      "shot": "04-reports.png",
+      "actions": [
+        {
+          "tapContains": "التقارير",
+          "settle": 2000
+        }
+      ]
+    },
+    {
+      "shot": "05-users.png",
+      "actions": [
+        {
+          "tapContains": "المستخدمون",
+          "settle": 2000
+        }
+      ]
+    },
+    {
+      "shot": "06-audit.png",
+      "actions": [
+        {
+          "tapContains": "السجل",
+          "settle": 2000
+        }
+      ]
+    }
+  ]
+}

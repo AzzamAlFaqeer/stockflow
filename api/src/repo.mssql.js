@@ -38,6 +38,11 @@ async function createMssqlRepo(config) {
         throw e;
       }
     },
+    async setPassword(id, passwordHash) {
+      const r = await pool.request().input('id', sql.Int, id).input('h', sql.NVarChar(200), passwordHash)
+        .query('UPDATE dbo.Users SET PasswordHash = @h WHERE Id = @id');
+      if (!r.rowsAffected[0]) throw new HttpError(404, 'user not found');
+    },
     // The last-active-admin check and the update run in one serializable transaction, so two concurrent requests cannot both remove an admin.
     async updateUser(id, { role, isActive }) {
       const tx = new sql.Transaction(pool);

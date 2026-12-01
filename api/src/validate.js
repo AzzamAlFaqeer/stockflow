@@ -44,10 +44,14 @@ function validateDelta(b) {
 }
 module.exports = { validateProduct, validateDelta };
 const { ROLES } = require('./auth');
+function validateNewPassword(pw) {
+  return typeof pw === 'string' && pw.length >= 10 && pw.length <= 200 ? null : 'password must be 10-200 characters';
+}
 function validateNewUser(b) {
   if (!b || typeof b !== 'object') return 'body must be a JSON object';
   if (typeof b.username !== 'string' || !/^[A-Za-z0-9_.-]{3,40}$/.test(b.username)) return 'username must be 3-40 letters, digits, . - or _';
-  if (typeof b.password !== 'string' || b.password.length < 10 || b.password.length > 200) return 'password must be 10-200 characters';
+  const pwErr = validateNewPassword(b.password);
+  if (pwErr) return pwErr;
   if (!ROLES.includes(b.role)) return `role must be one of ${ROLES.join(', ')}`;
   return null;
 }
@@ -63,3 +67,4 @@ module.exports.validateUserUpdate = validateUserUpdate;
 module.exports.validateProductUpdate = validateProductUpdate;
 module.exports.validateCategory = validateCategory;
 module.exports.MOVEMENT_TYPES = MOVEMENT_TYPES;
+module.exports.validateNewPassword = validateNewPassword;

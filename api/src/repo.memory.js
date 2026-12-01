@@ -25,6 +25,11 @@ function createMemoryRepo(seed = [], userSeed = []) {
       users.push(u);
       return pub(u);
     },
+    async setPassword(id, passwordHash) {
+      const u = users.find((x) => x.id === id);
+      if (!u) throw new HttpError(404, 'user not found');
+      u.passwordHash = passwordHash;
+    },
     async updateUser(id, { role, isActive }) {
       const u = users.find((x) => x.id === id);
       if (!u) throw new HttpError(404, 'user not found');

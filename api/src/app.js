@@ -1,5 +1,5 @@
 const express = require('express');
-const { validateProduct, validateProductUpdate, validateCategory, validateDelta, validateNewUser, validateUserUpdate, MOVEMENT_TYPES } = require('./validate');
+const { validateProduct, validateProductUpdate, validateCategory, validateDelta, validateNewUser, validateNewPassword, validateUserUpdate, MOVEMENT_TYPES } = require('./validate');
 const { dayRange, toCsv, round2 } = require('./reports');
 const { hashPassword, verifyPassword, DUMMY_HASH, signToken, authenticate, requireRole } = require('./auth');
 const { createLimiter } = require('./ratelimit');
@@ -73,6 +73,30 @@ function createApp(repo, opts = {}) {
   }));
 
   app.get('/auth/me', (req, res) => res.json(req.user));
+
+  // Self-service password change. Wrong current passwords count toward the same lockout as login, and answer
+  // 403 (not 401) so a client does not mistake it for an expired session. Tokens are stateless, so tokens
+  // issued earlier stay valid until they expire (see PROJECT_STATUS).
+  app.post('/auth/change-password', wrap(async (req, res) => {
+    const { currentPassword, newPassword } = req.body || {};
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || currentPassword.length > 200) {
+      return res.status(400).json({ error: 'currentPassword and newPassword are required' });
+    }
+    const pwErr = validateNewPassword(newPassword);
+    if (pwErr) return res.status(400).json({ error: pwErr });
+    if (newPassword === currentPassword) return res.status(400).json({ error: 'new password must differ from the current one' });
+    const key = `pw:${req.user.id}`;
+    if (loginLimiter.isBlocked(key)) return res.status(429).json({ error: 'too many failed attempts, try again later' });
+    const user = await repo.findUserByUsername(req.user.username);
+    if (!user || !verifyPassword(currentPassword, user.passwordHash)) {
+      loginLimiter.hit(key);
+      return res.status(403).json({ error: 'current password is wrong' });
+    }
+    loginLimiter.reset(key);
+    await repo.setPassword(req.user.id, hashPassword(newPassword));
+    await repo.addAudit({ userId: req.user.id, action: 'user.password', entityType: 'user', entityId: req.user.id, detail: req.user.username });
+    res.json({ ok: true });
+  }));
 
   app.get('/users', admin, wrap(async (_req, res) => res.json(await repo.listUsers())));
   app.post('/users', admin, wrap(async (req, res) => {

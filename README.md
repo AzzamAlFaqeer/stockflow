@@ -79,6 +79,9 @@ See `docs/PROJECT_STATUS.md` for the full verified / not verified / remaining ta
 - `docker-compose.yml` (SQL Server + schema init + API) is written but has not been run.
 - Security notes: passwords are scrypt-hashed, tokens are HMAC-signed and expire, queries are parameterised, search treats `%` and `_` literally, numbers are range-checked to fit the column types, bad JSON gets a JSON 400, login failures lock out after 5 tries per 15 minutes, and a general API rate limit applies. CORS sends no headers unless `CORS_ORIGIN` is set. Rate limits are per-process (in memory), so scale-out needs a shared store.
 
+## Android APK
+Actions -> Build APK -> Run workflow, with `api_base` set to the address of your running API (for example `http://192.168.1.10:3000` on the same Wi-Fi). The arm64 release APK is attached to the run as the `stockflow-apk` artifact. It is signed with the debug key (fine for sideloading, not for a store) and allows plain HTTP so it can reach a local API; put the API behind HTTPS before any real use. The APK build has not been verified yet (see `docs/PROJECT_STATUS.md`).
+
 Architecture: `docs/ARCHITECTURE.md`.
 
 License: MIT

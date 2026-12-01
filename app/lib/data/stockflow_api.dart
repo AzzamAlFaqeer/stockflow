@@ -64,9 +64,14 @@ class StockflowApi {
   }
 
   // ---- products
-  Future<ProductPage> products({String q = '', int? categoryId, String sort = 'name', String dir = 'asc', int page = 1, int pageSize = 20}) async {
-    final r = await _send(() => _http.get(_uri('/products', {'q': q, 'categoryId': categoryId?.toString(), 'sort': sort, 'dir': dir, 'page': '$page', 'pageSize': '$pageSize'}), headers: _headers()));
+  Future<ProductPage> products({String q = '', int? categoryId, String sort = 'name', String dir = 'asc', int page = 1, int pageSize = 20, bool archivedOnly = false}) async {
+    final r = await _send(() => _http.get(_uri('/products', {'q': q, 'categoryId': categoryId?.toString(), 'sort': sort, 'dir': dir, 'page': '$page', 'pageSize': '$pageSize', 'archived': archivedOnly ? 'only' : null}), headers: _headers()));
     return ProductPage.fromJson(_json(r) as Map<String, dynamic>);
+  }
+
+  Future<Product> setProductArchived(int id, bool archived) async {
+    final r = await _send(() => _http.post(_uri('/products/$id/${archived ? 'archive' : 'restore'}'), headers: _headers()));
+    return Product.fromJson(_json(r) as Map<String, dynamic>);
   }
 
   Future<List<Product>> lowStock() async {

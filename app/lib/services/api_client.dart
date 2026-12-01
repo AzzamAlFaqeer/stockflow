@@ -37,6 +37,12 @@ class ApiClient {
     return Product.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
+  Future<List<StockMovement>> history(int id, {int limit = 50}) async {
+    final res = await _http.get(Uri.parse('$baseUrl/products/$id/history').replace(queryParameters: {'limit': '$limit'}));
+    _check(res);
+    return (jsonDecode(res.body) as List).map((e) => StockMovement.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
   void _check(http.Response res) {
     if (res.statusCode >= 200 && res.statusCode < 300) return;
     String msg = 'Request failed (${res.statusCode})';

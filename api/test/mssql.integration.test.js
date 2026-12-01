@@ -83,3 +83,23 @@ test('sql: movements record type and user; audit log is append-only', { skip }, 
   await assert.rejects(pool.request().query('DELETE FROM dbo.StockMovements'), /append-only/);
   await pool.close();
 });
+
+test('sql: categories, reorder level, paging, sorting and low stock', { skip }, async () => {
+  const r = await repo();
+  const tag = 'PG' + Date.now();
+  const cat = await r.createCategory(tag);
+  await assert.rejects(r.createCategory(tag.toLowerCase()), (e) => e.status === 409);
+  for (let i = 1; i <= 3; i++) await r.create({ sku: `${tag}-${i}`, name: `${tag} item ${i}`, price: i, quantity: i * 10, categoryId: cat.id, reorderLevel: i === 1 ? 15 : 1 });
+  await assert.rejects(r.create({ sku: tag + '-X', name: 'bad cat', price: 1, quantity: 1, categoryId: 999999999 }), (e) => e.status === 400);
+  const page = await r.list({ q: tag, sort: 'quantity', dir: 'desc', page: 1, pageSize: 2 });
+  assert.equal(page.total, 3);
+  assert.deepEqual(page.items.map((p) => p.quantity), [30, 20]);
+  assert.equal(page.items[0].categoryName, tag);
+  assert.equal((await r.list({ q: tag, categoryId: cat.id, page: 2, pageSize: 2 })).items.length, 1);
+  const low = await r.lowStock();
+  assert.ok(low.some((p) => p.sku === tag + '-1'));   // 10 <= its reorder level 15
+  assert.ok(!low.some((p) => p.sku === tag + '-2'));  // 20 > 1
+  const p1 = low.find((p) => p.sku === tag + '-1');
+  assert.equal((await r.updateProduct(p1.id, { reorderLevel: 2, name: 'Renamed' })).name, 'Renamed');
+  await assert.rejects(r.updateProduct(999999999, { name: 'Nope' }), (e) => e.status === 404);
+});

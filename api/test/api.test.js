@@ -25,8 +25,8 @@ async function withServer(fn) {
 }
 
 test('lists products and searches by name or sku', () => withServer(async (call) => {
-  assert.equal((await call('GET', '/products')).body.length, 2);
-  assert.deepEqual((await call('GET', '/products?q=alp')).body.map((p) => p.sku), ['A-1']);
+  assert.equal((await call('GET', '/products')).body.items.length, 2);
+  assert.deepEqual((await call('GET', '/products?q=alp')).body.items.map((p) => p.sku), ['A-1']);
 }));
 
 test('creates a product and rejects a duplicate sku', () => withServer(async (call) => {

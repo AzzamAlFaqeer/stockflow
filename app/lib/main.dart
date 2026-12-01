@@ -1,20 +1,35 @@
 import 'package:flutter/material.dart';
-import 'screens/products_screen.dart';
-import 'services/api_client.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'features/auth/login_screen.dart';
+import 'features/shell/home_shell.dart';
+import 'state/providers.dart';
 
-// 10.0.2.2 is the Android emulator's address for the computer running the API.
-const apiBaseUrl = String.fromEnvironment('API_URL', defaultValue: 'http://10.0.2.2:3000');
+void main() => runApp(const ProviderScope(child: StockFlowApp()));
 
-void main() => runApp(StockFlowApp(api: ApiClient(apiBaseUrl)));
+class StockFlowApp extends ConsumerWidget {
+  const StockFlowApp({super.key});
 
-class StockFlowApp extends StatelessWidget {
-  final ApiClient api;
-  const StockFlowApp({super.key, required this.api});
   @override
-  Widget build(BuildContext context) => MaterialApp(
-        debugShowCheckedModeBanner: false,
-        title: 'StockFlow',
-        theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-        home: ProductsScreen(api: api),
-      );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(sessionProvider);
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'StockFlow',
+      locale: const Locale('ar'),
+      supportedLocales: const [Locale('ar')],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
+      darkTheme: ThemeData(colorSchemeSeed: Colors.indigo, brightness: Brightness.dark, useMaterial3: true),
+      home: session.restoring
+          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          : session.signedIn
+              ? const HomeShell()
+              : const LoginScreen(),
+    );
+  }
 }

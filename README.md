@@ -1,7 +1,7 @@
 # StockFlow
 
 Small inventory app: a Flutter mobile client, a Node.js REST API, and a Microsoft SQL Server database.
-Products, stock adjustments with a history table, search, and a low-stock report.
+Products, stock adjustments with a history table, search, and a low-stock report. Tap a product in the app to see its stock history (`GET /products/:id/history`).
 
 ```
 Flutter app  --HTTP/JSON-->  Express API  --parameterised T-SQL-->  SQL Server
@@ -11,7 +11,7 @@ Flutter app  --HTTP/JSON-->  Express API  --parameterised T-SQL-->  SQL Server
 ## Screenshot
 ![Product list](docs/screenshots/products.png)
 
-Rendered from the real screen by `app/test/screenshot_test.dart` with a mocked API (not a live server).
+Product list and stock-history sheet (`docs/screenshots/history.png`) rendered from the real screens by `app/test/screenshot_test.dart` with a mocked API (not a live server).
 
 ## What it shows
 - **Flutter**: model / service / screen split, injected HTTP client, loading, error and retry states, widget tests.
@@ -50,7 +50,8 @@ CI runs both on every push (`.github/workflows/ci.yml`).
 
 ## Honest status
 - The SQL Server repository (`api/src/repo.mssql.js`) and `database/schema.sql` are written and the module loads, but the automated tests use the in-memory repository. Run the schema and the API against a real SQL Server before relying on them.
-- Tests: API 6 (in-memory repo, incl. CORS preflight), Flutter 5 widget/unit tests plus the screenshot test. The Flutter web build was not run in CI-like conditions and the app was not run on an emulator or device.
+- Tests (last run locally): API 8 with the in-memory repo plus 2 SQL Server integration tests, Flutter 6 widget/unit tests, and an opt-in screenshot test (`SCREENSHOT=1`). The 2 integration tests and the API (create, search, stock change, history, 409 on insufficient stock) were run against a real SQL Server 2022 Developer instance (10 of 10 passed). See `docs/LOCAL_SQLSERVER_TESTING.md`. CI does not run them. The Flutter app was not run on a device or emulator.
+- `docker-compose.yml` (SQL Server + schema init + API) is written but has not been run. The Flutter web build was not run in CI-like conditions and the app was not run on an emulator or device.
 - No authentication yet. Next steps: JWT login, orders, pagination, Docker Compose with SQL Server.
 
 License: MIT

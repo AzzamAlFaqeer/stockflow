@@ -1,7 +1,7 @@
 # StockFlow
 
-Small inventory app: a Flutter mobile client, a Node.js REST API, and a Microsoft SQL Server database.
-Products, stock adjustments with a history table, search, and a low-stock report. Tap a product in the app to see its stock history (`GET /products/:id/history`).
+Inventory app: a Flutter mobile client, a Node.js REST API, and a Microsoft SQL Server database.
+Products with categories and reorder levels, stock movements with reasons and an audit trail, user accounts with roles, paged search, valuation and movement reports with CSV export.
 
 ```
 Flutter app  --HTTP/JSON-->  Express API  --parameterised T-SQL-->  SQL Server
@@ -11,50 +11,64 @@ Flutter app  --HTTP/JSON-->  Express API  --parameterised T-SQL-->  SQL Server
 ## Screenshot
 ![Product list](docs/screenshots/products.png)
 
-Product list and stock-history sheet (`docs/screenshots/history.png`) rendered from the real screens by `app/test/screenshot_test.dart` with a mocked API (not a live server).
+Product list and stock-history sheet (`docs/screenshots/history.png`) rendered from the real screens by `app/test/screenshot_test.dart` with a mocked API (not a live server). **The screens predate the API's auth and paging changes and do not work against the current API yet; see Honest status.**
 
 ## What it shows
 - **Flutter**: model / service / screen split, injected HTTP client, loading, error and retry states, widget tests.
-- **SQL Server**: normalised schema with constraints (unique SKU, no negative stock), indexes, and a transaction that updates stock and writes the history row together.
-- **API design**: input validation, correct status codes (400, 404, 409), repository pattern so the same routes run on SQL Server or an in-memory store.
+- **SQL Server**: normalised schema with constraints (unique SKU, no negative stock, category FK), indexes, transactions that update stock and write the movement and audit rows together, and triggers that make the audit log and movement history append-only.
+- **API design**: token auth with three roles, input validation, correct status codes (400, 401, 403, 404, 409, 429), rate limiting, repository pattern so the same routes run on SQL Server or an in-memory store, paged lists with whitelisted sorting, and reports with CSV export.
 
 ## Run it
-API without a database (demo data):
+API without a database (in-memory demo data, three demo users, all with password `demo-password-123`: `demo-admin`, `demo-manager`, `demo-viewer`):
 ```bash
-cd api && npm install && npm start      # http://localhost:3000/products
+cd api && npm install && npm start      # http://localhost:3000
 ```
 API with SQL Server:
 ```bash
-# run database/schema.sql in SSMS / sqlcmd, then:
-DB_SERVER=localhost DB_USER=sa DB_PASSWORD=... DB_TRUST_CERT=true npm start
+# apply database/schema.sql (or: node scripts/apply-schema.js with the env below), then:
+DB_SERVER=localhost DB_USER=sa DB_PASSWORD=... DB_TRUST_CERT=true \
+AUTH_SECRET=<at least 32 random characters> \
+ADMIN_USERNAME=admin ADMIN_PASSWORD=<first admin's password, one-time> \
+npm start
 ```
-Flutter app (Android emulator reaches the API at 10.0.2.2):
+Flutter app (Android emulator reaches the API at 10.0.2.2) - **needs the UI phase first, see Honest status**:
 ```bash
 cd app && flutter run --dart-define=API_URL=http://10.0.2.2:3000
 ```
 
 ## API
-| Method | Path | Purpose |
-|---|---|---|
-| GET | /products?q= | list / search by name or SKU |
-| POST | /products | create `{sku, name, price, quantity?}` |
-| PATCH | /products/:id/stock | `{delta, reason?}`, 409 if stock would go below 0 |
-| GET | /products/low-stock?threshold=5 | low-stock report |
+Full reference with request/response shapes, roles and error codes: [`docs/API.md`](docs/API.md).
+
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| POST | /auth/login | - | `{username, password}` -> token + user |
+| GET | /auth/me | any | current user |
+| GET | /products | viewer | paged list: `q, categoryId, sort, dir, page, pageSize` -> `{items, total, page, pageSize}` |
+| POST | /products | manager | create |
+| PATCH | /products/:id | manager | edit name, price, reorder level, category |
+| PATCH | /products/:id/stock | manager | `{delta, type?, reason?}`, 409 below 0 |
+| GET | /products/low-stock | viewer | at/below each product's reorder level (or `?threshold=`) |
+| GET | /products/:id/history | viewer | movement history, newest first |
+| GET/POST | /categories | viewer/manager | list / create |
+| GET | /reports/stock-valuation | viewer | value on hand, grouped by category |
+| GET | /reports/movements | viewer | movements by date range, with summary |
+| GET | /reports/*.csv | viewer | both reports as CSV downloads |
+| GET/POST/PATCH | /users, /users/:id | admin | user management |
+| GET | /audit | admin | append-only audit log, paged |
 
 ## Tests
 ```bash
-cd api && npm test        # 10 API tests on the in-memory repository, plus 3 SQL Server tests when DB_SERVER is set
+cd api && npm test        # 36 tests on the in-memory repository; +7 SQL Server integration tests when DB_SERVER is set
 cd app && flutter test    # 8 tests: client, error mapping, widget flows (+3 opt-in, skipped by default)
 ```
-CI runs both on every push (`.github/workflows/ci.yml`).
+CI (`.github/workflows/ci.yml`) runs the API tests, the Flutter tests, and a `sql` job that starts a SQL Server 2022 service container, applies `database/schema.sql`, and runs the whole API suite against it including the integration tests.
 
 ## Honest status
-See `docs/PROJECT_STATUS.md` for the verified / not verified / remaining table.
-- The SQL Server repository (`api/src/repo.mssql.js`) and `database/schema.sql` are written and the module loads, but the automated tests use the in-memory repository. Run the schema and the API against a real SQL Server before relying on them.
-- Tests (last run locally, not in CI): API 10 on the in-memory repo plus 3 SQL Server integration tests, run against a real SQL Server 2022 Developer instance (13 of 13 passed). Flutter 8 widget/unit tests (all run locally, not on a device), plus opt-in tests: screenshots (`SCREENSHOT=1`) and a widget harness that drives the real screens over real HTTP against a running API (`LIVE_API=...`). See `docs/LOCAL_SQLSERVER_TESTING.md`. CI runs neither the SQL tests nor the opt-in ones.
-- The Flutter app was never run on a device, emulator or browser. The live harness is a `flutter test` widget run, not a device run.
-- `docker-compose.yml` (SQL Server + schema init + API) is written but has not been run. The Flutter web build was not run in CI-like conditions and the app was not run on an emulator or device.
-- Security notes: queries are parameterised; search treats `%` and `_` literally; numbers are range-checked to fit the column types; bad JSON gets a JSON 400. CORS defaults to `*` (set `CORS_ORIGIN` to restrict it). There is no authentication or rate limiting, so do not expose this API to the internet as is.
-- No authentication yet. Next steps: JWT login, orders, pagination, Docker Compose with SQL Server.
+See `docs/PROJECT_STATUS.md` for the full verified / not verified / remaining table.
+- The API (auth, roles, rate limiting, paging, categories, movements, audit, reports) is verified by automated tests on the in-memory repository. The SQL Server code paths are covered by integration tests that run in CI's `sql` job; locally they are skipped without `DB_SERVER`.
+- **The Flutter app does not work against the current API yet**: it sends no auth token (everything answers 401) and still expects the old product-list shape. The screens are real and widget-tested, but the login screen and the API client update are the next phase of work.
+- The Flutter app was never run on a device, emulator or browser. The screenshots come from a `flutter test` render with a mocked API.
+- `docker-compose.yml` (SQL Server + schema init + API) is written but has not been run.
+- Security notes: passwords are scrypt-hashed, tokens are HMAC-signed and expire, queries are parameterised, search treats `%` and `_` literally, numbers are range-checked to fit the column types, bad JSON gets a JSON 400, login failures lock out after 5 tries per 15 minutes, and a general API rate limit applies. CORS sends no headers unless `CORS_ORIGIN` is set. Rate limits are per-process (in memory), so scale-out needs a shared store.
 
 License: MIT

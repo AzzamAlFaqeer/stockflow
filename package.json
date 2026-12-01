@@ -1,9 +1,0 @@
-{
-  "name": "stockflow-api",
-  "version": "1.0.0",
-  "description": "REST API for StockFlow, backed by Microsoft SQL Server",
-  "main": "src/server.js",
-  "scripts": { "start": "node src/server.js", "test": "node --test" },
-  "license": "MIT",
-  "dependencies": { "express": "^4.21.0", "mssql": "^11.0.0" }
-}

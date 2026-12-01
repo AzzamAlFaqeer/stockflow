@@ -68,6 +68,7 @@ See `docs/PROJECT_STATUS.md` for the full verified / not verified / remaining ta
 - The API (auth, roles, rate limiting, paging, categories, movements, audit, reports) is verified by automated tests on the in-memory repository. The SQL Server code paths are covered by integration tests that run in CI's `sql` job; locally they are skipped without `DB_SERVER`.
 - **The Flutter app does not work against the current API yet**: it sends no auth token (everything answers 401) and still expects the old product-list shape. The screens are real and widget-tested, but the login screen and the API client update are the next phase of work.
 - The Flutter app was never run on a device, emulator or browser. The screenshots come from a `flutter test` render with a mocked API.
+- CI run #71 (manual dispatch) passed all three jobs, including the SQL Server job. The first run failed on a real schema-apply bug, since fixed. See `docs/PROJECT_STATUS.md`.
 - `docker-compose.yml` (SQL Server + schema init + API) is written but has not been run.
 - Security notes: passwords are scrypt-hashed, tokens are HMAC-signed and expire, queries are parameterised, search treats `%` and `_` literally, numbers are range-checked to fit the column types, bad JSON gets a JSON 400, login failures lock out after 5 tries per 15 minutes, and a general API rate limit applies. CORS sends no headers unless `CORS_ORIGIN` is set. Rate limits are per-process (in memory), so scale-out needs a shared store.
 

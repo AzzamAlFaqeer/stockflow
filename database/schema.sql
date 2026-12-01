@@ -5,7 +5,17 @@ USE stockflow;
 GO
 IF OBJECT_ID('dbo.StockMovements') IS NOT NULL DROP TABLE dbo.StockMovements;
 IF OBJECT_ID('dbo.Products') IS NOT NULL DROP TABLE dbo.Products;
+IF OBJECT_ID('dbo.Users') IS NOT NULL DROP TABLE dbo.Users;
 GO
+-- Roles: viewer (read), manager (+ create products, adjust stock), admin (+ manage users).
+CREATE TABLE dbo.Users (
+    Id           INT IDENTITY(1,1) PRIMARY KEY,
+    Username     NVARCHAR(40)  NOT NULL UNIQUE,
+    PasswordHash NVARCHAR(200) NOT NULL,
+    Role         VARCHAR(10)   NOT NULL CHECK (Role IN ('viewer','manager','admin')),
+    IsActive     BIT           NOT NULL CONSTRAINT DF_Users_IsActive DEFAULT 1,
+    CreatedAt    DATETIME2     NOT NULL CONSTRAINT DF_Users_CreatedAt DEFAULT SYSUTCDATETIME()
+);
 CREATE TABLE dbo.Products (
     Id         INT IDENTITY(1,1) PRIMARY KEY,
     Sku        NVARCHAR(40)   NOT NULL UNIQUE,

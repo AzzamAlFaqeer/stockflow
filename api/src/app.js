@@ -13,7 +13,7 @@ function createApp(repo) {
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
   });
-  app.use(express.json());
+  app.use(express.json({ limit: '10kb' }));
 
   const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
     if (e.status) return res.status(e.status).json({ error: e.message });
@@ -24,7 +24,7 @@ function createApp(repo) {
   app.get('/health', (_req, res) => res.json({ ok: true }));
 
   app.get('/products', wrap(async (req, res) => {
-    res.json(await repo.list(typeof req.query.q === 'string' ? req.query.q : ''));
+    res.json(await repo.list(typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : ''));
   }));
 
   app.get('/products/low-stock', wrap(async (req, res) => {
@@ -54,6 +54,14 @@ function createApp(repo) {
     if (err) return res.status(400).json({ error: err });
     res.json(await repo.adjustStock(id, req.body.delta, req.body.reason));
   }));
+
+  // Bad JSON or an oversized body gets a JSON 4xx, not Express's HTML error page with a stack trace.
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, _req, res, _next) => {
+    if (err && err.status >= 400 && err.status < 500) return res.status(err.status).json({ error: err.type === 'entity.parse.failed' ? 'invalid JSON' : 'bad request' });
+    console.error(err);
+    res.status(500).json({ error: 'internal error' });
+  });
 
   return app;
 }

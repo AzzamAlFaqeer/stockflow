@@ -2,6 +2,9 @@
 const sql = require('mssql');
 const { HttpError } = require('./repo.memory');
 
+// Escape LIKE wildcards so a search for "50%" or "a_b" matches literally.
+const likeEscape = (q) => q.replace(/[\\%_\[]/g, (c) => '\\' + c);
+
 const COLS = 'Id AS id, Sku AS sku, Name AS name, CAST(Price AS FLOAT) AS price, Quantity AS quantity';
 
 async function createMssqlRepo(config) {
@@ -9,8 +12,8 @@ async function createMssqlRepo(config) {
   return {
     async list(q = '') {
       const r = await pool.request()
-        .input('q', sql.NVarChar(120), `%${q}%`)
-        .query(`SELECT ${COLS} FROM dbo.Products WHERE Name LIKE @q OR Sku LIKE @q ORDER BY Name`);
+        .input('q', sql.NVarChar(120), `%${likeEscape(q)}%`)
+        .query(`SELECT ${COLS} FROM dbo.Products WHERE Name LIKE @q ESCAPE '\\' OR Sku LIKE @q ESCAPE '\\' ORDER BY Name`);
       return r.recordset;
     },
     async lowStock(threshold) {

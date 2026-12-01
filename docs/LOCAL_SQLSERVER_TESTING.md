@@ -13,12 +13,6 @@ Microsoft's `mssql-server` Debian package into a user directory, extracting the 
 writable folders and `MSSQL_MEMORY_LIMIT_MB=1100`. The schema was applied with the `mssql` Node driver, splitting on `GO`.
 With Docker, `docker-compose.yml` is the intended route but has not been run.
 
-## API-connected Flutter widget harness (opt-in)
+## Flutter app against the API
 
-`app/test/live_api_test.dart` pumps the real `StockFlowApp` widget tree in `flutter test` against a running API backed by SQL Server. It creates a product, lists it, adds stock and opens the history sheet.
-
-```
-LIVE_API=http://localhost:3112 flutter test test/live_api_test.dart
-```
-
-This is a widget-test harness with real HTTP and a real database. It is not a device, emulator or browser run, and it is skipped unless `LIVE_API` is set. It has only been run locally, not in CI.
+The old `live_api_test.dart` was removed in phase 6. To try the UI against a SQL Server backed API, start the API with `DB_SERVER` set, run `node api/scripts/seed-demo.js` if you want sample data, then `cd app && flutter run -d chrome --dart-define=API_URL=http://localhost:3000`. The browser run in `PROJECT_STATUS.md` used the in-memory demo API, not SQL Server.

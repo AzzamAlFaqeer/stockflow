@@ -53,5 +53,5 @@
 3. أضف `GET /products?limit=&offset=` (ترقيم صفحات) واشرح لماذا تحتاج `ORDER BY` مع `OFFSET ... FETCH`.
 4. اشرح لماذا الفهرس `IX_StockMovements_Product` مرتب `CreatedAt DESC`، ثم شغّل الاستعلام مع خطة التنفيذ في SSMS.
 5. لو طلبان `PATCH -1` وصلا في نفس اللحظة والكمية 1، وش يصير؟ اكتب سكربت يرسلهما بالتوازي وتأكد أن واحداً فقط ينجح.
-6. في Flutter: الشاشة تعرض "No products" عند القائمة الفارغة. اكتب widget test يتحقق منها وغيّر النص إلى عربي مع الحفاظ على الاختبار.
-7. اقرأ `app/test/live_api_test.dart` واشرح لماذا يحتاج `runAsync` ولماذا هذا ليس تشغيلاً على جهاز.
+6. في Flutter: اقرأ `app/test/fake_backend.dart` واكتب widget test يتحقق من حالة القائمة الفارغة في شاشة المنتجات.
+7. اقرأ `app/test/app_test.dart` واشرح كيف يحاكي الـ fake backend الـ API ولماذا هذا ليس تشغيلاً على جهاز.

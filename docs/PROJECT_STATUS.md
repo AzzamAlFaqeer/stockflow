@@ -19,6 +19,8 @@ Last updated with the commit that added this file. Everything below was run by t
 | SQL side of phase 2 (Type/UserId columns, AuditLog table, append-only triggers, joined history) | Written, NOT run | Needs a SQL Server; 2 more integration tests exist (skipped without `DB_SERVER`), including a check that the triggers refuse UPDATE and DELETE. Validated only when the CI SQL job lands |
 | Categories, per-product reorder level, product edit, paging and sorting (phase 3) | Implemented, verified on the in-memory repository | `npm test`: 32 pass (5 new in `catalog.test.js`). `GET /products` now returns `{items, total, page, pageSize}` (breaking change for the old app), with `q`, `categoryId`, `sort`, `dir`, `page`, `pageSize`. `PATCH /products/:id` edits name, price, reorder level and category, audited as `product.update`. `/products/low-stock` uses each product's own reorder level (optional `?threshold` override) |
 | SQL side of phase 3 (Categories table, ReorderLevel/CategoryId columns, OFFSET/FETCH paging, whitelisted sort) | Written, NOT run | Needs a SQL Server; 1 more integration test exists (skipped without `DB_SERVER`) |
+| Reports: stock valuation, movement report by date range, CSV export (phase 4) | Implemented, verified on the in-memory repository | `npm test`: 36 pass (4 new in `reports.test.js`): totals and category grouping, range/type/product filters, CSV shape, quoting and the UTF-8 BOM, 401 without a token. `GET /reports/stock-valuation`, `GET /reports/movements`, and `.csv` versions of both |
+| SQL side of phase 4 (valuation join, movement report query) | Written, NOT run | Needs a SQL Server; 1 more integration test exists (skipped without `DB_SERVER`) |
 
 ## Fixed during review
 - Search treated `%` and `_` as wildcards. Now literal.
@@ -33,3 +35,4 @@ Last updated with the commit that added this file. Everything below was run by t
 3. Run CI on the current code, and add the SQL tests to CI (a SQL Server service container).
 4. ~~Add authentication and rate limiting~~ done in phase 1 (API only). Set `AUTH_SECRET`; CORS is off unless `CORS_ORIGIN` is set (demo mode allows any origin). Rate limits are in memory, one process only.
 5. ~~Add pagination to `GET /products`~~ done in phase 3.
+6. ~~Add reports (valuation, movements, CSV)~~ done in phase 4 (API only).

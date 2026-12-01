@@ -123,3 +123,12 @@ test('sql: valuation and movement report', { skip }, async () => {
   assert.equal(mv[0].username, u.username);
   assert.equal((await r.movements({ from: new Date(0), toExclusive: new Date(now.getTime() - 60000) })).length, 0);
 });
+
+test('sql: setPassword changes the stored hash and 404s for a missing user', { skip }, async () => {
+  const r = await repo();
+  const name = 'pw' + Date.now();
+  const u = await r.createUser({ username: name, passwordHash: 'old-hash', role: 'viewer' });
+  await r.setPassword(u.id, 'new-hash');
+  assert.equal((await r.findUserByUsername(name)).passwordHash, 'new-hash');
+  await assert.rejects(r.setPassword(999999999, 'x'), (e) => e.status === 404);
+});

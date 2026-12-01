@@ -3,6 +3,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -35,13 +36,12 @@ void main() {
     final api = ApiClient('http://x', client: MockClient((_) async => http.Response(jsonEncode(items), 200)));
     tester.view.physicalSize = const Size(780, 1400);
     tester.view.devicePixelRatio = 2;
-    // Tests default to keyboard-focus mode, which draws a focus ring on the FAB. Real touch use does not.
-    FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTouch;
+    // flutter_test disables blurred shadows by default, which draws the FAB's elevation shadow as a hard black outline.
+    debugDisableShadows = false;
+    addTearDown(() => debugDisableShadows = true);
     final key = GlobalKey();
     await tester.pumpWidget(RepaintBoundary(key: key, child: StockFlowApp(api: api)));
     await tester.pumpAndSettle();
-    await tester.tapAt(const Offset(200, 600));
-    await tester.pump();
     await tester.runAsync(() async {
       final b = key.currentContext!.findRenderObject() as RenderRepaintBoundary;
       final img = await b.toImage(pixelRatio: 1);
@@ -69,8 +69,9 @@ void main() {
     ] : items), 200)));
     tester.view.physicalSize = const Size(780, 1400);
     tester.view.devicePixelRatio = 2;
-    // Tests default to keyboard-focus mode, which draws a focus ring on the FAB. Real touch use does not.
-    FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTouch;
+    // flutter_test disables blurred shadows by default, which draws the FAB's elevation shadow as a hard black outline.
+    debugDisableShadows = false;
+    addTearDown(() => debugDisableShadows = true);
     final key = GlobalKey();
     await tester.pumpWidget(RepaintBoundary(key: key, child: StockFlowApp(api: api)));
     await tester.pumpAndSettle();

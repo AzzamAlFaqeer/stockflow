@@ -19,7 +19,8 @@ Future<void> _font(String family, String path) async {
 }
 
 void main() {
-  testWidgets('screenshot of product list', (tester) async {
+  // Opt-in: needs SDK fonts and writes a file. Run with: SCREENSHOT=1 flutter test test/screenshot_test.dart
+  testWidgets('screenshot of product list', skip: Platform.environment['SCREENSHOT'] != '1', (tester) async {
     final cache = Platform.environment['FLUTTER_CACHE'] ?? '${Platform.environment['HOME']}/flutter/bin/cache/artifacts/material_fonts';
     await tester.pump();
     await tester.runAsync(() async {

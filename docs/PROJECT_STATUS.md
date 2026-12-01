@@ -14,6 +14,7 @@ Last updated with the commit that added this file. Everything below was run by t
 | docs/API.md | Written | Full endpoint reference for the app phase: auth, roles, request/response shapes, error codes, CSV notes |
 | Docker Compose | Written, never run | |
 | App on a browser | Run (phase 6) | Flutter web build in headless Chrome; the earlier rendering problem did not recur once the API was served separately |
+| APK build via the Build APK workflow | Written, not yet run | Added with the INTERNET permission and cleartext HTTP, which the release manifest lacked |
 | App on an Android device or emulator | Never run | No device or emulator available (no KVM) |
 | Authentication, roles, rate limiting (phase 1) | Implemented, verified on the in-memory repository | `cd api && npm test`: 22 tests pass at the time (12 new in `auth.test.js`): login, token expiry and tampering, role checks, user management, last-admin guard, login lockout, general rate limit, CORS |
 | SQL Server users table and user queries (phase 1) | Written; ran in CI run #71 | `dbo.Users` and the user methods in `repo.mssql.js` load but have not run against a SQL Server (none in the authoring sandbox). 1 new integration test exists and is skipped without `DB_SERVER`. Validated only when the CI SQL job lands |

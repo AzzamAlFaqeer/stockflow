@@ -5,24 +5,29 @@ const fs = require('fs');
 const path = require('path');
 const sql = require('mssql');
 
+const dbName = process.env.DB_NAME || 'stockflow';
+const connect = (database) => new sql.ConnectionPool({
+  server: process.env.DB_SERVER,
+  database,
+  user: process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
+  options: { encrypt: process.env.DB_ENCRYPT !== 'false', trustServerCertificate: process.env.DB_TRUST_CERT === 'true' },
+}).connect();
+
 async function main() {
   const text = fs.readFileSync(path.join(__dirname, '..', '..', 'database', 'schema.sql'), 'utf8');
-  // Connect to master: the schema creates the database itself, so it may not exist yet.
-  // USE only holds for its own batch, so every later batch gets the prefix; the standalone USE batch is dropped.
-  const dbName = process.env.DB_NAME || 'stockflow';
-  const batches = text.split(/^\s*GO\s*$/im).map((b) => b.trim()).filter(Boolean)
-    .filter((b) => !/^USE\s+\w+\s*;?$/i.test(b))
-    .map((b, i) => (i === 0 ? b : `USE ${dbName};\n` + b));
-  const pool = await new sql.ConnectionPool({
-    server: process.env.DB_SERVER,
-    database: 'master',
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    options: { encrypt: process.env.DB_ENCRYPT !== 'false', trustServerCertificate: process.env.DB_TRUST_CERT === 'true' },
-  }).connect();
-  for (const [i, batch] of batches.entries()) {
+  // The standalone USE batch is dropped: the first batch creates the database on a master connection,
+  // and every later batch runs on a second connection opened on that database. (A "USE x;" prefix would
+  // break CREATE TRIGGER, which must be the first statement in its batch.)
+  const batches = text.split(/^\s*GO\s*$/im).map((b) => b.trim()).filter(Boolean).filter((b) => !/^USE\s+\w+\s*;?$/i.test(b));
+  const master = await connect('master');
+  await master.request().batch(batches[0]);
+  console.log(`batch 1/${batches.length} ok`);
+  await master.close();
+  const pool = await connect(dbName);
+  for (const [i, batch] of batches.slice(1).entries()) {
     await pool.request().batch(batch);
-    console.log(`batch ${i + 1}/${batches.length} ok`);
+    console.log(`batch ${i + 2}/${batches.length} ok`);
   }
   await pool.close();
 }

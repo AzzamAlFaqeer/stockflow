@@ -6,7 +6,7 @@ const { HttpError } = require('./repo.memory');
 const likeEscape = (q) => q.replace(/[\\%_\[]/g, (c) => '\\' + c);
 
 const FROM = 'dbo.Products p LEFT JOIN dbo.Categories c ON c.Id = p.CategoryId';
-const COLS = 'p.Id AS id, p.Sku AS sku, p.Name AS name, CAST(p.Price AS FLOAT) AS price, p.Quantity AS quantity, p.ReorderLevel AS reorderLevel, p.CategoryId AS categoryId, c.Name AS categoryName';
+const COLS = 'p.Id AS id, p.Sku AS sku, p.Name AS name, CAST(p.Price AS FLOAT) AS price, p.Quantity AS quantity, p.ReorderLevel AS reorderLevel, p.CategoryId AS categoryId, c.Name AS categoryName, CAST(p.IsArchived AS BIT) AS isArchived';
 // Sort columns come from this whitelist, never from user text.
 const SORT_COL = { name: 'p.Name', sku: 'p.Sku', quantity: 'p.Quantity', price: 'p.Price' };
 
@@ -65,10 +65,10 @@ async function createMssqlRepo(config) {
         throw e;
       }
     },
-    async list({ q = '', categoryId, sort = 'name', dir = 'asc', page = 1, pageSize = 25 } = {}) {
+    async list({ q = '', categoryId, sort = 'name', dir = 'asc', page = 1, pageSize = 25, archived = 'exclude' } = {}) {
       const order = `${SORT_COL[sort] || 'p.Name'} ${dir === 'desc' ? 'DESC' : 'ASC'}, p.Id ASC`;
-      const where = "(p.Name LIKE @q ESCAPE '\\' OR p.Sku LIKE @q ESCAPE '\\') AND (@cat IS NULL OR p.CategoryId = @cat)";
-      const req = () => pool.request().input('q', sql.NVarChar(120), `%${likeEscape(q)}%`).input('cat', sql.Int, categoryId ?? null);
+      const where = "(p.Name LIKE @q ESCAPE '\\' OR p.Sku LIKE @q ESCAPE '\\') AND (@cat IS NULL OR p.CategoryId = @cat) AND (@arch = 'include' OR (@arch = 'only' AND p.IsArchived = 1) OR (@arch = 'exclude' AND p.IsArchived = 0))";
+      const req = () => pool.request().input('q', sql.NVarChar(120), `%${likeEscape(q)}%`).input('cat', sql.Int, categoryId ?? null).input('arch', sql.VarChar(7), archived);
       const total = (await req().query(`SELECT COUNT(*) AS n FROM ${FROM} WHERE ${where}`)).recordset[0].n;
       const r = await req().input('off', sql.Int, (page - 1) * pageSize).input('n', sql.Int, pageSize)
         .query(`SELECT ${COLS} FROM ${FROM} WHERE ${where} ORDER BY ${order} OFFSET @off ROWS FETCH NEXT @n ROWS ONLY`);
@@ -77,7 +77,7 @@ async function createMssqlRepo(config) {
     // With no threshold, each product is compared with its own reorder level.
     async lowStock(threshold) {
       const r = await pool.request().input('t', sql.Int, threshold ?? null)
-        .query(`SELECT ${COLS} FROM ${FROM} WHERE p.Quantity <= COALESCE(@t, p.ReorderLevel) ORDER BY p.Quantity, p.Id`);
+        .query(`SELECT ${COLS} FROM ${FROM} WHERE p.IsArchived = 0 AND p.Quantity <= COALESCE(@t, p.ReorderLevel) ORDER BY p.Quantity, p.Id`);
       return r.recordset;
     },
     async getProduct(id) {
@@ -105,17 +105,31 @@ async function createMssqlRepo(config) {
       if (patch.reorderLevel !== undefined) { sets.push('ReorderLevel = @rl'); rq.input('rl', sql.Int, patch.reorderLevel); }
       if (patch.categoryId !== undefined) { sets.push('CategoryId = @cat'); rq.input('cat', sql.Int, patch.categoryId); }
       try {
-        const r = await rq.query(`UPDATE dbo.Products SET ${sets.join(', ')} OUTPUT INSERTED.Id AS id WHERE Id = @id`);
-        if (!r.recordset.length) throw new HttpError(404, 'product not found');
+        const r = await rq.query(`UPDATE dbo.Products SET ${sets.join(', ')} OUTPUT INSERTED.Id AS id WHERE Id = @id AND IsArchived = 0`);
+        if (!r.recordset.length) {
+          const cur = await this.getProduct(id);
+          throw new HttpError(cur ? 409 : 404, cur ? 'product is archived, restore it first' : 'product not found');
+        }
       } catch (e) {
         if (e.number === 547) throw new HttpError(400, 'unknown category');
         throw e;
       }
       return this.getProduct(id);
     },
+    // Archiving hides a product from lists, low stock and valuation but keeps its history. Only products with no stock can be archived.
+    // The quantity check is part of the UPDATE, so a concurrent stock change cannot slip in between check and write.
+    async setArchived(id, archived) {
+      const r = await pool.request().input('id', sql.Int, id).input('a', sql.Bit, archived)
+        .query('UPDATE dbo.Products SET IsArchived = @a OUTPUT INSERTED.Id AS id WHERE Id = @id AND (@a = 0 OR IsArchived = 1 OR Quantity = 0)');
+      if (!r.recordset.length) {
+        const cur = await this.getProduct(id);
+        throw new HttpError(cur ? 409 : 404, cur ? 'only products with zero stock can be archived' : 'product not found');
+      }
+      return this.getProduct(id);
+    },
     async listCategories() { return (await pool.request().query('SELECT Id AS id, Name AS name FROM dbo.Categories ORDER BY Name')).recordset; },
     // Every product, for the valuation report. Sorted by name like the default list view.
-    async valuation() { return (await pool.request().query(`SELECT ${COLS} FROM ${FROM} ORDER BY p.Name, p.Id`)).recordset; },
+    async valuation() { return (await pool.request().query(`SELECT ${COLS} FROM ${FROM} WHERE p.IsArchived = 0 ORDER BY p.Name, p.Id`)).recordset; },
     // Movements in [from, toExclusive), oldest first, joined with the product and user.
     async movements({ from, toExclusive, type, productId, limit = 500 } = {}) {
       const r = await pool.request()
@@ -161,11 +175,12 @@ async function createMssqlRepo(config) {
           .query(`UPDATE dbo.Products SET Quantity = Quantity + @d
                   OUTPUT INSERTED.Id AS id, INSERTED.Sku AS sku, INSERTED.Name AS name,
                          CAST(INSERTED.Price AS FLOAT) AS price, INSERTED.Quantity AS quantity
-                  WHERE Id = @id AND Quantity + @d >= 0`);
+                  WHERE Id = @id AND IsArchived = 0 AND Quantity + @d >= 0`);
         if (upd.recordset.length === 0) {
-          const exists = await new sql.Request(tx).input('id', sql.Int, id).query('SELECT 1 AS x FROM dbo.Products WHERE Id = @id');
+          const cur = (await new sql.Request(tx).input('id', sql.Int, id).query('SELECT IsArchived AS archived FROM dbo.Products WHERE Id = @id')).recordset[0];
           await tx.rollback();
-          throw new HttpError(exists.recordset.length ? 409 : 404, exists.recordset.length ? 'not enough stock' : 'product not found');
+          if (!cur) throw new HttpError(404, 'product not found');
+          throw new HttpError(409, cur.archived ? 'product is archived, restore it first' : 'not enough stock');
         }
         await new sql.Request(tx).input('id', sql.Int, id).input('d', sql.Int, delta).input('t', sql.VarChar(10), kind)
           .input('r', sql.NVarChar(200), reason ?? null).input('u', sql.Int, userId ?? null)

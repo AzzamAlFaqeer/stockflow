@@ -120,13 +120,14 @@ function createApp(repo, opts = {}) {
   const intParam = (v, def, min, max) => (v === undefined ? def : (/^\d+$/.test(v) && Number(v) >= min && Number(v) <= max ? Number(v) : null));
   // Paged list: { items, total, page, pageSize }. Filters: q, categoryId. Sort: sort=name|sku|quantity|price, dir=asc|desc.
   app.get('/products', viewer, wrap(async (req, res) => {
-    const { q, sort = 'name', dir = 'asc' } = req.query;
+    const { q, sort = 'name', dir = 'asc', archived = 'exclude' } = req.query;
+    if (!['exclude', 'include', 'only'].includes(archived)) return res.status(400).json({ error: 'archived must be exclude, include or only' });
     const page = intParam(req.query.page, 1, 1, 1000000);
     const pageSize = intParam(req.query.pageSize, 25, 1, 100);
     const categoryId = intParam(req.query.categoryId, undefined, 1, 2147483647);
     if (page === null || pageSize === null || categoryId === null) return res.status(400).json({ error: 'page, pageSize (1-100) and categoryId must be positive integers' });
     if (!SORTS.includes(sort) || !['asc', 'desc'].includes(dir)) return res.status(400).json({ error: `sort must be one of ${SORTS.join(', ')}; dir asc or desc` });
-    const out = await repo.list({ q: typeof q === 'string' ? q.slice(0, 100) : '', categoryId, sort, dir, page, pageSize });
+    const out = await repo.list({ q: typeof q === 'string' ? q.slice(0, 100) : '', categoryId, sort, dir, page, pageSize, archived });
     res.json({ ...out, page, pageSize });
   }));
 
@@ -239,6 +240,20 @@ function createApp(repo, opts = {}) {
     await repo.addAudit({ userId: req.user.id, action: 'product.update', entityType: 'product', entityId: id, detail: Object.keys({ name, price, reorderLevel, categoryId }).filter((k) => req.body[k] !== undefined).join(', ') });
     res.json(p);
   }));
+
+  // Archive hides a product (lists, low stock, valuation) but keeps its history. Needs zero stock. Restore undoes it.
+  for (const [verb, flag] of [['archive', true], ['restore', false]]) {
+    app.post(`/products/:id/${verb}`, manager, wrap(async (req, res) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'invalid id' });
+      const before = await repo.getProduct(id);
+      const p = await repo.setArchived(id, flag);
+      if (before && before.isArchived !== flag) {
+        await repo.addAudit({ userId: req.user.id, action: `product.${verb}`, entityType: 'product', entityId: id, detail: `${p.sku} ${p.name}` });
+      }
+      res.json(p);
+    }));
+  }
 
   app.patch('/products/:id/stock', manager, wrap(async (req, res) => {
     const id = Number(req.params.id);

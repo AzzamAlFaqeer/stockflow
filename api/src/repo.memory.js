@@ -3,7 +3,7 @@ class HttpError extends Error { constructor(status, message) { super(message); t
 
 function createMemoryRepo(seed = [], userSeed = []) {
   let rows = seed.map((r) => ({ categoryId: null, reorderLevel: 5, ...r }));
-  const view = (r) => ({ id: r.id, sku: r.sku, name: r.name, price: r.price, quantity: r.quantity, reorderLevel: r.reorderLevel, categoryId: r.categoryId, categoryName: (categories.find((c) => c.id === r.categoryId) || {}).name ?? null });
+  const view = (r) => ({ id: r.id, sku: r.sku, name: r.name, price: r.price, quantity: r.quantity, reorderLevel: r.reorderLevel, categoryId: r.categoryId, isArchived: !!r.isArchived, categoryName: (categories.find((c) => c.id === r.categoryId) || {}).name ?? null });
   let nextId = rows.reduce((m, r) => Math.max(m, r.id), 0) + 1;
   const movements = []; // newest last; mirrors dbo.StockMovements
   let nextMovementId = 1;
@@ -39,16 +39,17 @@ function createMemoryRepo(seed = [], userSeed = []) {
       Object.assign(u, next);
       return pub(u);
     },
-    async list({ q = '', categoryId, sort = 'name', dir = 'asc', page = 1, pageSize = 25 } = {}) {
+    // archived: 'exclude' (default), 'include' or 'only'.
+    async list({ q = '', categoryId, sort = 'name', dir = 'asc', page = 1, pageSize = 25, archived = 'exclude' } = {}) {
       const s = q.toLowerCase();
-      const hit = rows.filter((r) => (!s || r.name.toLowerCase().includes(s) || r.sku.toLowerCase().includes(s)) && (categoryId === undefined || r.categoryId === categoryId));
+      const hit = rows.filter((r) => (archived === 'include' || (archived === 'only') === !!r.isArchived) && (!s || r.name.toLowerCase().includes(s) || r.sku.toLowerCase().includes(s)) && (categoryId === undefined || r.categoryId === categoryId));
       const cmp = { name: (x, y) => x.name.localeCompare(y.name), sku: (x, y) => x.sku.localeCompare(y.sku), quantity: (x, y) => x.quantity - y.quantity, price: (x, y) => x.price - y.price }[sort];
       hit.sort((x, y) => (cmp(x, y) || x.id - y.id) * (dir === 'desc' ? -1 : 1));
       return { items: hit.slice((page - 1) * pageSize, page * pageSize).map(view), total: hit.length };
     },
     // With no threshold, each product is compared with its own reorder level.
     async lowStock(threshold) {
-      return rows.filter((r) => r.quantity <= (threshold ?? r.reorderLevel)).sort((a, b) => a.quantity - b.quantity || a.id - b.id).map(view);
+      return rows.filter((r) => !r.isArchived && r.quantity <= (threshold ?? r.reorderLevel)).sort((a, b) => a.quantity - b.quantity || a.id - b.id).map(view);
     },
     async getProduct(id) { const r = rows.find((x) => x.id === id); return r ? view(r) : null; },
     async create(p) {
@@ -61,13 +62,22 @@ function createMemoryRepo(seed = [], userSeed = []) {
     async updateProduct(id, patch) {
       const r = rows.find((x) => x.id === id);
       if (!r) throw new HttpError(404, 'product not found');
+      if (r.isArchived) throw new HttpError(409, 'product is archived, restore it first');
       if (patch.categoryId != null && !categories.some((c) => c.id === patch.categoryId)) throw new HttpError(400, 'unknown category');
       for (const k of ['name', 'price', 'reorderLevel', 'categoryId']) if (patch[k] !== undefined) r[k] = k === 'name' ? patch[k].trim() : patch[k];
       return view(r);
     },
+    // Archiving hides a product from lists, low stock and valuation but keeps its history. Only products with no stock can be archived.
+    async setArchived(id, archived) {
+      const r = rows.find((x) => x.id === id);
+      if (!r) throw new HttpError(404, 'product not found');
+      if (archived && !r.isArchived && r.quantity !== 0) throw new HttpError(409, 'only products with zero stock can be archived');
+      r.isArchived = archived;
+      return view(r);
+    },
     async listCategories() { return categories.map((c) => ({ ...c })).sort((a, b) => a.name.localeCompare(b.name)); },
     // Every product, for the valuation report. Sorted by name like the default list view.
-    async valuation() { return rows.map(view).sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id); },
+    async valuation() { return rows.filter((r) => !r.isArchived).map(view).sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id); },
     // Movements in [from, toExclusive), oldest first, joined with the product and user.
     async movements({ from, toExclusive, type, productId, limit = 500 } = {}) {
       return movements.filter((m) => {
@@ -85,6 +95,7 @@ function createMemoryRepo(seed = [], userSeed = []) {
     async adjustStock(id, delta, { type, reason, userId } = {}) {
       const row = rows.find((r) => r.id === id);
       if (!row) throw new HttpError(404, 'product not found');
+      if (row.isArchived) throw new HttpError(409, 'product is archived, restore it first');
       if (row.quantity + delta < 0) throw new HttpError(409, 'not enough stock');
       row.quantity += delta;
       const m = { id: nextMovementId++, productId: id, delta, type: type ?? (delta > 0 ? 'receive' : 'issue'), reason: reason ?? null, userId: userId ?? null, createdAt: new Date().toISOString() };

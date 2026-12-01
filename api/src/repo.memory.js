@@ -61,6 +61,18 @@ function createMemoryRepo(seed = [], userSeed = []) {
       return view(r);
     },
     async listCategories() { return categories.map((c) => ({ ...c })).sort((a, b) => a.name.localeCompare(b.name)); },
+    // Every product, for the valuation report. Sorted by name like the default list view.
+    async valuation() { return rows.map(view).sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id); },
+    // Movements in [from, toExclusive), oldest first, joined with the product and user.
+    async movements({ from, toExclusive, type, productId, limit = 500 } = {}) {
+      return movements.filter((m) => {
+        const t = Date.parse(m.createdAt);
+        return t >= from.getTime() && t < toExclusive.getTime() && (!type || m.type === type) && (productId === undefined || m.productId === productId);
+      }).slice(0, limit).map((m) => {
+        const p = rows.find((r) => r.id === m.productId) || {};
+        return { ...m, sku: p.sku ?? null, productName: p.name ?? null, username: (users.find((u) => u.id === m.userId) || {}).username ?? null };
+      });
+    },
     async createCategory(name) {
       if (categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) throw new HttpError(409, 'category already exists');
       const c = { id: nextCategoryId++, name }; categories.push(c); return { ...c };

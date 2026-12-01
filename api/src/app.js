@@ -1,5 +1,6 @@
 const express = require('express');
-const { validateProduct, validateProductUpdate, validateCategory, validateDelta, validateNewUser, validateUserUpdate } = require('./validate');
+const { validateProduct, validateProductUpdate, validateCategory, validateDelta, validateNewUser, validateUserUpdate, MOVEMENT_TYPES } = require('./validate');
+const { dayRange, toCsv, round2 } = require('./reports');
 const { hashPassword, verifyPassword, DUMMY_HASH, signToken, authenticate, requireRole } = require('./auth');
 const { createLimiter } = require('./ratelimit');
 
@@ -106,6 +107,73 @@ function createApp(repo, opts = {}) {
   }));
 
   app.get('/categories', viewer, wrap(async (_req, res) => res.json(await repo.listCategories())));
+
+  // Reports, read-only for any signed-in role.
+  // Stock valuation: value of what is on the shelves right now, grouped by category.
+  app.get('/reports/stock-valuation', viewer, wrap(async (_req, res) => {
+    const items = await repo.valuation();
+    const groups = new Map();
+    for (const p of items) {
+      const key = p.categoryId ?? 0;
+      const g = groups.get(key) || { categoryId: p.categoryId, categoryName: p.categoryName, productCount: 0, quantity: 0, value: 0 };
+      g.productCount += 1; g.quantity += p.quantity; g.value = round2(g.value + p.price * p.quantity);
+      groups.set(key, g);
+    }
+    const byCategory = [...groups.values()].sort((a, b) => (a.categoryName || '').localeCompare(b.categoryName || ''));
+    res.json({
+      productCount: items.length,
+      totalQuantity: items.reduce((s, p) => s + p.quantity, 0),
+      totalValue: round2(items.reduce((s, p) => s + p.price * p.quantity, 0)),
+      byCategory,
+    });
+  }));
+
+  // Movement report for a date range (whole UTC days), oldest first, with a small summary.
+  const movementQuery = (req) => {
+    const range = dayRange(req.query);
+    if (range.error) return range;
+    const limit = intParam(req.query.limit, 500, 1, 500);
+    const productId = intParam(req.query.productId, undefined, 1, 2147483647);
+    const { type } = req.query;
+    if (limit === null || productId === null) return { error: 'limit (1-500) and productId must be positive integers' };
+    if (type !== undefined && !MOVEMENT_TYPES.includes(type)) return { error: `type must be one of ${MOVEMENT_TYPES.join(', ')}` };
+    return { range, opts: { from: range.from, toExclusive: range.toExclusive, type, productId, limit } };
+  };
+  const summarize = (items) => {
+    const byType = {};
+    for (const m of items) {
+      const t = byType[m.type] || { count: 0, delta: 0 };
+      t.count += 1; t.delta += m.delta;
+      byType[m.type] = t;
+    }
+    return { count: items.length, totalIn: items.filter((m) => m.delta > 0).reduce((s, m) => s + m.delta, 0), totalOut: -items.filter((m) => m.delta < 0).reduce((s, m) => s + m.delta, 0), byType };
+  };
+  app.get('/reports/movements', viewer, wrap(async (req, res) => {
+    const q = movementQuery(req);
+    if (q.error) return res.status(400).json({ error: q.error });
+    const items = await repo.movements(q.opts);
+    res.json({ from: q.range.fromDay, to: q.range.toDay, items, summary: summarize(items) });
+  }));
+
+  // The same two reports as CSV downloads.
+  const sendCsv = (res, name, csv) => {
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', `attachment; filename="${name}"`);
+    res.send(csv);
+  };
+  app.get('/reports/stock-valuation.csv', viewer, wrap(async (_req, res) => {
+    const items = await repo.valuation();
+    const rows = items.map((p) => [p.sku, p.name, p.categoryName ?? '', p.quantity, p.price.toFixed(2), round2(p.price * p.quantity).toFixed(2)]);
+    rows.push(['TOTAL', '', '', items.reduce((s, p) => s + p.quantity, 0), '', round2(items.reduce((s, p) => s + p.price * p.quantity, 0)).toFixed(2)]);
+    sendCsv(res, 'stock-valuation.csv', toCsv(['sku', 'name', 'category', 'quantity', 'unit_price', 'value'], rows));
+  }));
+  app.get('/reports/movements.csv', viewer, wrap(async (req, res) => {
+    const q = movementQuery(req);
+    if (q.error) return res.status(400).json({ error: q.error });
+    const items = await repo.movements(q.opts);
+    const rows = items.map((m) => [m.createdAt, m.sku ?? '', m.productName ?? '', m.type, m.delta, m.reason ?? '', m.username ?? '']);
+    sendCsv(res, 'movements.csv', toCsv(['at', 'sku', 'product', 'type', 'delta', 'reason', 'by'], rows));
+  }));
   app.post('/categories', manager, wrap(async (req, res) => {
     const err = validateCategory(req.body);
     if (err) return res.status(400).json({ error: err });

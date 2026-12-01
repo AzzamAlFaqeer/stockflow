@@ -62,3 +62,4 @@ module.exports.validateNewUser = validateNewUser;
 module.exports.validateUserUpdate = validateUserUpdate;
 module.exports.validateProductUpdate = validateProductUpdate;
 module.exports.validateCategory = validateCategory;
+module.exports.MOVEMENT_TYPES = MOVEMENT_TYPES;

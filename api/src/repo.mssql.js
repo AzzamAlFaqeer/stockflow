@@ -109,6 +109,24 @@ async function createMssqlRepo(config) {
       return this.getProduct(id);
     },
     async listCategories() { return (await pool.request().query('SELECT Id AS id, Name AS name FROM dbo.Categories ORDER BY Name')).recordset; },
+    // Every product, for the valuation report. Sorted by name like the default list view.
+    async valuation() { return (await pool.request().query(`SELECT ${COLS} FROM ${FROM} ORDER BY p.Name, p.Id`)).recordset; },
+    // Movements in [from, toExclusive), oldest first, joined with the product and user.
+    async movements({ from, toExclusive, type, productId, limit = 500 } = {}) {
+      const r = await pool.request()
+        .input('f', sql.DateTime2, from).input('t', sql.DateTime2, toExclusive)
+        .input('ty', sql.VarChar(10), type ?? null).input('p2', sql.Int, productId ?? null).input('n', sql.Int, limit)
+        .query(`SELECT TOP (@n) m.Id AS id, m.ProductId AS productId, pr.Sku AS sku, pr.Name AS productName,
+                       m.Delta AS delta, m.Type AS type, m.Reason AS reason, m.UserId AS userId, u.Username AS username,
+                       CONVERT(VARCHAR(33), m.CreatedAt, 127) + 'Z' AS createdAt
+                FROM dbo.StockMovements m
+                JOIN dbo.Products pr ON pr.Id = m.ProductId
+                LEFT JOIN dbo.Users u ON u.Id = m.UserId
+                WHERE m.CreatedAt >= @f AND m.CreatedAt < @t
+                  AND (@ty IS NULL OR m.Type = @ty) AND (@p2 IS NULL OR m.ProductId = @p2)
+                ORDER BY m.CreatedAt ASC, m.Id ASC`);
+      return r.recordset;
+    },
     async createCategory(name) {
       try {
         const r = await pool.request().input('n', sql.NVarChar(60), name).query('INSERT INTO dbo.Categories (Name) OUTPUT INSERTED.Id AS id, INSERTED.Name AS name VALUES (@n)');

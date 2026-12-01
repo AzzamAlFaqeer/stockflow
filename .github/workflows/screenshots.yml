@@ -1,0 +1,84 @@
+# Captures screenshots of every screen of the app and uploads them as an
+# artifact. Runs only when triggered by hand (workflow_dispatch) so normal
+# pushes never spend Actions minutes on it.
+#
+# What it does:
+#   1. builds the Flutter web app
+#   2. starts the API in demo mode (in-memory data, no external services)
+#   3. drives the web app with Playwright and screenshots every screen
+#   4. uploads docs/screenshots as a workflow artifact
+#
+# After the run: download the "app-screenshots" artifact, review the images,
+# then commit the ones you want under docs/screenshots/.
+
+name: screenshots
+
+on:
+  workflow_dispatch:
+
+# Adjust these three for the repo layout.
+env:
+  FLUTTER_APP_DIR: app          # directory holding pubspec.yaml
+  API_DIR: api                  # directory holding the Node API package.json
+  API_PORT: 3000                # port the demo API listens on
+  WEB_BASE_HREF: /
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build the Flutter web app
+        working-directory: ${{ env.FLUTTER_APP_DIR }}
+        run: |
+          flutter pub get
+          # API_URL is read by the app at compile time to reach the API.
+          flutter build web --release --no-wasm-dry-run \
+            --dart-define=API_URL=http://localhost:${{ env.API_PORT }} \
+            --base-href "$WEB_BASE_HREF"
+
+      - name: Start the API in demo mode
+        working-directory: ${{ env.API_DIR }}
+        run: |
+          npm install
+          # Demo mode = in-memory data (pg-mem / built-in seed), no real DB.
+          # Adjust the env var name and start script to the API's own demo
+          # switch if it uses a different one.
+          PORT=${{ env.API_PORT }} nohup npm start > /tmp/api.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:${{ env.API_PORT }}/health && exit 0
+            sleep 2
+          done
+          cat /tmp/api.log >&2
+          echo "API did not become healthy" >&2
+          exit 1
+
+      - name: Install Playwright
+        working-directory: tool/screenshots
+        run: |
+          npm init -y
+          npm install playwright@1.49
+          npx playwright install --with-deps chromium
+
+      - name: Capture screenshots
+        working-directory: tool/screenshots
+        run: |
+          mkdir -p shots
+          node capture.mjs ../../${{ env.FLUTTER_APP_DIR }}/build/web steps.json shots
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-screenshots
+          path: tool/screenshots/shots/
+          if-no-files-found: error

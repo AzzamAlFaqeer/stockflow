@@ -10,9 +10,16 @@ function validateProduct(b) {
   if (b.quantity !== undefined && (!Number.isInteger(b.quantity) || b.quantity < 0 || b.quantity > MAX_QTY)) return 'quantity must be an integer from 0 to 1000000000';
   return null;
 }
+const MOVEMENT_TYPES = ['receive', 'issue', 'adjust', 'count'];
+// receive adds stock, issue removes it, adjust and count can go either way but must say why.
 function validateDelta(b) {
   if (!b || !Number.isInteger(b.delta) || b.delta === 0 || Math.abs(b.delta) > MAX_QTY) return 'delta must be a non-zero integer, at most 1000000000 in size';
   if (b.reason !== undefined && (typeof b.reason !== 'string' || b.reason.length > 200)) return 'reason must be text up to 200 characters';
+  if (b.type !== undefined && !MOVEMENT_TYPES.includes(b.type)) return `type must be one of ${MOVEMENT_TYPES.join(', ')}`;
+  const type = b.type ?? (b.delta > 0 ? 'receive' : 'issue');
+  if (type === 'receive' && b.delta < 0) return 'a receive must have a positive delta';
+  if (type === 'issue' && b.delta > 0) return 'an issue must have a negative delta';
+  if ((type === 'adjust' || type === 'count') && !(typeof b.reason === 'string' && b.reason.trim())) return `a ${type} needs a reason`;
   return null;
 }
 module.exports = { validateProduct, validateDelta };

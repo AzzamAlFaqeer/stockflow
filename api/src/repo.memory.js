@@ -6,6 +6,8 @@ function createMemoryRepo(seed = [], userSeed = []) {
   let nextId = rows.reduce((m, r) => Math.max(m, r.id), 0) + 1;
   const movements = []; // newest last; mirrors dbo.StockMovements
   let nextMovementId = 1;
+  const audit = []; // append-only: there is deliberately no update or delete method
+  let nextAuditId = 1;
   const users = userSeed.map((u) => ({ isActive: true, ...u }));
   let nextUserId = users.reduce((m, u) => Math.max(m, u.id), 0) + 1;
   const pub = (u) => ({ id: u.id, username: u.username, role: u.role, isActive: u.isActive });
@@ -42,17 +44,28 @@ function createMemoryRepo(seed = [], userSeed = []) {
       rows.push(row);
       return { ...row };
     },
-    async adjustStock(id, delta, reason) {
+    async adjustStock(id, delta, { type, reason, userId } = {}) {
       const row = rows.find((r) => r.id === id);
       if (!row) throw new HttpError(404, 'product not found');
       if (row.quantity + delta < 0) throw new HttpError(409, 'not enough stock');
       row.quantity += delta;
-      movements.push({ id: nextMovementId++, productId: id, delta, reason: reason ?? null, createdAt: new Date().toISOString() });
+      const m = { id: nextMovementId++, productId: id, delta, type: type ?? (delta > 0 ? 'receive' : 'issue'), reason: reason ?? null, userId: userId ?? null, createdAt: new Date().toISOString() };
+      movements.push(m);
+      audit.push({ id: nextAuditId++, userId: m.userId, action: 'stock.' + m.type, entityType: 'product', entityId: id, detail: `delta ${delta}${reason ? `: ${reason}` : ''}`, createdAt: m.createdAt });
       return { ...row };
+    },
+    async addAudit({ userId, action, entityType, entityId, detail }) {
+      audit.push({ id: nextAuditId++, userId: userId ?? null, action, entityType, entityId: entityId ?? null, detail: detail ?? null, createdAt: new Date().toISOString() });
+    },
+    // Newest first. `before` is an audit id, for paging: pass the last id of the previous page.
+    async listAudit({ limit = 50, before, action } = {}) {
+      return audit.filter((a) => (before === undefined || a.id < before) && (!action || a.action === action)).reverse().slice(0, limit)
+        .map((a) => ({ ...a, username: (users.find((u) => u.id === a.userId) || {}).username ?? null }));
     },
     async history(id, limit = 50) {
       if (!rows.some((r) => r.id === id)) throw new HttpError(404, 'product not found');
-      return movements.filter((m) => m.productId === id).reverse().slice(0, limit);
+      return movements.filter((m) => m.productId === id).reverse().slice(0, limit)
+        .map((m) => ({ ...m, username: (users.find((u) => u.id === m.userId) || {}).username ?? null }));
     },
   };
 }

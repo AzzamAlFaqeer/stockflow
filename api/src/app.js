@@ -61,20 +61,34 @@ function createApp(repo, opts = {}) {
   const manager = requireRole('manager');
   const admin = requireRole('admin');
 
+  // Audit log, admin only. Newest first; page with ?before=<last id seen>.
+  app.get('/audit', admin, wrap(async (req, res) => {
+    const limit = req.query.limit === undefined ? 50 : Number(req.query.limit);
+    const before = req.query.before === undefined ? undefined : Number(req.query.before);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) return res.status(400).json({ error: 'limit must be an integer from 1 to 200' });
+    if (before !== undefined && (!Number.isInteger(before) || before < 1)) return res.status(400).json({ error: 'before must be a positive integer' });
+    const action = typeof req.query.action === 'string' && req.query.action.length <= 40 ? req.query.action : undefined;
+    res.json(await repo.listAudit({ limit, before, action }));
+  }));
+
   app.get('/auth/me', (req, res) => res.json(req.user));
 
   app.get('/users', admin, wrap(async (_req, res) => res.json(await repo.listUsers())));
   app.post('/users', admin, wrap(async (req, res) => {
     const err = validateNewUser(req.body);
     if (err) return res.status(400).json({ error: err });
-    res.status(201).json(await repo.createUser({ username: req.body.username, passwordHash: hashPassword(req.body.password), role: req.body.role }));
+    const u = await repo.createUser({ username: req.body.username, passwordHash: hashPassword(req.body.password), role: req.body.role });
+    await repo.addAudit({ userId: req.user.id, action: 'user.create', entityType: 'user', entityId: u.id, detail: `${u.username} (${u.role})` });
+    res.status(201).json(u);
   }));
   app.patch('/users/:id', admin, wrap(async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'invalid id' });
     const err = validateUserUpdate(req.body);
     if (err) return res.status(400).json({ error: err });
-    res.json(await repo.updateUser(id, { role: req.body.role, isActive: req.body.isActive }));
+    const u = await repo.updateUser(id, { role: req.body.role, isActive: req.body.isActive });
+    await repo.addAudit({ userId: req.user.id, action: 'user.update', entityType: 'user', entityId: id, detail: `${u.username}: role ${u.role}, active ${u.isActive}` });
+    res.json(u);
   }));
 
   app.get('/products', viewer, wrap(async (req, res) => {
@@ -98,7 +112,9 @@ function createApp(repo, opts = {}) {
   app.post('/products', manager, wrap(async (req, res) => {
     const err = validateProduct(req.body);
     if (err) return res.status(400).json({ error: err });
-    res.status(201).json(await repo.create({ ...req.body, quantity: req.body.quantity ?? 0 }));
+    const created = await repo.create({ ...req.body, quantity: req.body.quantity ?? 0 });
+    await repo.addAudit({ userId: req.user.id, action: 'product.create', entityType: 'product', entityId: created.id, detail: `${created.sku} ${created.name}` });
+    res.status(201).json(created);
   }));
 
   app.patch('/products/:id/stock', manager, wrap(async (req, res) => {
@@ -106,7 +122,7 @@ function createApp(repo, opts = {}) {
     if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'invalid id' });
     const err = validateDelta(req.body);
     if (err) return res.status(400).json({ error: err });
-    res.json(await repo.adjustStock(id, req.body.delta, req.body.reason));
+    res.json(await repo.adjustStock(id, req.body.delta, { type: req.body.type, reason: req.body.reason?.trim() || undefined, userId: req.user.id }));
   }));
 
   // Bad JSON or an oversized body gets a JSON 4xx, not Express's HTML error page with a stack trace.

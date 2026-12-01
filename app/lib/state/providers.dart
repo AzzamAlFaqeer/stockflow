@@ -83,13 +83,15 @@ class ProductsQuery {
   final String sort;
   final String dir;
   final int page;
-  const ProductsQuery({this.q = '', this.categoryId, this.sort = 'name', this.dir = 'asc', this.page = 1});
-  ProductsQuery copyWith({String? q, Object? categoryId = _keep, String? sort, String? dir, int? page}) => ProductsQuery(
+  final bool archivedOnly;
+  const ProductsQuery({this.q = '', this.categoryId, this.sort = 'name', this.dir = 'asc', this.page = 1, this.archivedOnly = false});
+  ProductsQuery copyWith({String? q, Object? categoryId = _keep, String? sort, String? dir, int? page, bool? archivedOnly}) => ProductsQuery(
         q: q ?? this.q,
         categoryId: identical(categoryId, _keep) ? this.categoryId : categoryId as int?,
         sort: sort ?? this.sort,
         dir: dir ?? this.dir,
         page: page ?? this.page,
+        archivedOnly: archivedOnly ?? this.archivedOnly,
       );
 }
 
@@ -101,6 +103,7 @@ class ProductsQueryNotifier extends Notifier<ProductsQuery> {
   void search(String q) => state = state.copyWith(q: q, page: 1);
   void setCategory(int? id) => state = state.copyWith(categoryId: id, page: 1);
   void setSort(String sort, String dir) => state = state.copyWith(sort: sort, dir: dir, page: 1);
+  void setArchivedOnly(bool v) => state = state.copyWith(archivedOnly: v, page: 1);
   void setPage(int page) => state = state.copyWith(page: page);
 }
 
@@ -108,7 +111,7 @@ final productsQueryProvider = NotifierProvider<ProductsQueryNotifier, ProductsQu
 
 final productsProvider = FutureProvider.autoDispose<ProductPage>((ref) {
   final q = ref.watch(productsQueryProvider);
-  return ref.watch(apiProvider).products(q: q.q, categoryId: q.categoryId, sort: q.sort, dir: q.dir, page: q.page);
+  return ref.watch(apiProvider).products(q: q.q, categoryId: q.categoryId, sort: q.sort, dir: q.dir, page: q.page, archivedOnly: q.archivedOnly);
 });
 
 final categoriesProvider = FutureProvider<List<Category>>((ref) => ref.watch(apiProvider).categories());

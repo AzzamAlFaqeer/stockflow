@@ -132,3 +132,35 @@ test('sql: setPassword changes the stored hash and 404s for a missing user', { s
   assert.equal((await r.findUserByUsername(name)).passwordHash, 'new-hash');
   await assert.rejects(r.setPassword(999999999, 'x'), (e) => e.status === 404);
 });
+
+test('sql: archive - zero-stock rule, hidden from list/low-stock/valuation, history kept, edits blocked, restore', { skip }, async () => {
+  const r = await repo();
+  const sku = 'AR-' + Date.now();
+  const p = await r.create({ sku, name: 'Archive me', price: 3, quantity: 2, reorderLevel: 100 });
+  assert.equal(p.isArchived, false);
+  await assert.rejects(r.setArchived(p.id, true), (e) => e.status === 409 && /zero stock/.test(e.message));
+  await assert.rejects(r.setArchived(999999999, true), (e) => e.status === 404);
+
+  await r.adjustStock(p.id, -2, { type: 'issue', reason: 'sold out' });
+  const archived = await r.setArchived(p.id, true);
+  assert.equal(archived.isArchived, true);
+  assert.equal((await r.setArchived(p.id, true)).isArchived, true); // idempotent
+
+  const names = async (opts) => (await r.list({ q: sku, ...opts })).items.map((x) => x.sku);
+  assert.deepEqual(await names({}), []);
+  assert.deepEqual(await names({ archived: 'only' }), [sku]);
+  assert.deepEqual(await names({ archived: 'include' }), [sku]);
+  assert.ok(!(await r.lowStock(1000000)).some((x) => x.sku === sku));
+  assert.ok(!(await r.valuation()).some((x) => x.sku === sku));
+  assert.equal((await r.history(p.id)).length, 1);
+
+  await assert.rejects(r.updateProduct(p.id, { name: 'x' }), (e) => e.status === 409 && /archived/.test(e.message));
+  await assert.rejects(r.adjustStock(p.id, 1), (e) => e.status === 409 && /archived/.test(e.message));
+  assert.equal((await r.history(p.id)).length, 1, 'the refused change left no movement row');
+  await assert.rejects(r.create({ sku, name: 'dup', price: 1, quantity: 0 }), (e) => e.status === 409);
+
+  const back = await r.setArchived(p.id, false);
+  assert.equal(back.isArchived, false);
+  assert.deepEqual(await names({}), [sku]);
+  assert.equal((await r.adjustStock(p.id, 5, { type: 'receive' })).quantity, 5);
+});

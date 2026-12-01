@@ -29,6 +29,12 @@ android {
         versionName = flutter.versionName
     }
 
+    lint {
+        // Release lint adds minutes to CI builds and can fail on tool-chain noise;
+        // analysis still runs via `flutter analyze`.
+        checkReleaseBuilds = false
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.

@@ -59,6 +59,10 @@ class StockflowApi {
     return AppUser.fromJson(_json(r) as Map<String, dynamic>);
   }
 
+  Future<void> changePassword({required String current, required String next}) async {
+    await _send(() => _http.post(_uri('/auth/change-password'), headers: _headers(json: true), body: jsonEncode({'currentPassword': current, 'newPassword': next})));
+  }
+
   // ---- products
   Future<ProductPage> products({String q = '', int? categoryId, String sort = 'name', String dir = 'asc', int page = 1, int pageSize = 20}) async {
     final r = await _send(() => _http.get(_uri('/products', {'q': q, 'categoryId': categoryId?.toString(), 'sort': sort, 'dir': dir, 'page': '$page', 'pageSize': '$pageSize'}), headers: _headers()));

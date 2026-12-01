@@ -1,5 +1,5 @@
 # One-command local stack: SQL Server 2022 + schema init + API.
-#   SA_PASSWORD='choose-a-strong-password-1!' docker compose up --build
+#   SA_PASSWORD='choose-a-strong-password-1!' AUTH_SECRET="$(openssl rand -hex 32)" ADMIN_PASSWORD='choose-a-long-password' docker compose up --build
 # STATUS: written but not run (no Docker available in the authoring environment).
 services:
   db:
@@ -27,4 +27,7 @@ services:
       DB_USER: sa
       DB_PASSWORD: ${SA_PASSWORD}
       DB_TRUST_CERT: "true"
+      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET (32+ random characters)}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD (10+ characters, first start only)}
     ports: ["3000:3000"]

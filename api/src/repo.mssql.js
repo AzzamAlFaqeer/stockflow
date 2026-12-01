@@ -33,6 +33,15 @@ async function createMssqlRepo(config) {
         throw e;
       }
     },
+    async history(id, limit = 50) {
+      const exists = await pool.request().input('id', sql.Int, id).query('SELECT 1 AS x FROM dbo.Products WHERE Id = @id');
+      if (!exists.recordset.length) throw new HttpError(404, 'product not found');
+      const r = await pool.request().input('id', sql.Int, id).input('n', sql.Int, limit)
+        .query(`SELECT TOP (@n) Id AS id, ProductId AS productId, Delta AS delta, Reason AS reason,
+                       CONVERT(VARCHAR(33), CreatedAt, 127) + 'Z' AS createdAt
+                FROM dbo.StockMovements WHERE ProductId = @id ORDER BY CreatedAt DESC, Id DESC`);
+      return r.recordset;
+    },
     // Stock change and its history row are written in one transaction, so they cannot drift apart.
     async adjustStock(id, delta, reason) {
       const tx = new sql.Transaction(pool);

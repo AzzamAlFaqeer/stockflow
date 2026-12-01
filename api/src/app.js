@@ -33,6 +33,14 @@ function createApp(repo) {
     res.json(await repo.lowStock(t));
   }));
 
+  app.get('/products/:id/history', wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'invalid id' });
+    const limit = req.query.limit === undefined ? 50 : Number(req.query.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) return res.status(400).json({ error: 'limit must be an integer from 1 to 200' });
+    res.json(await repo.history(id, limit));
+  }));
+
   app.post('/products', wrap(async (req, res) => {
     const err = validateProduct(req.body);
     if (err) return res.status(400).json({ error: err });

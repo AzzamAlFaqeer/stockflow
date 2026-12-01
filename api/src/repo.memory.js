@@ -4,6 +4,8 @@ class HttpError extends Error { constructor(status, message) { super(message); t
 function createMemoryRepo(seed = []) {
   let rows = seed.map((r) => ({ ...r }));
   let nextId = rows.reduce((m, r) => Math.max(m, r.id), 0) + 1;
+  const movements = []; // newest last; mirrors dbo.StockMovements
+  let nextMovementId = 1;
   return {
     async list(q = '') {
       const s = q.toLowerCase();
@@ -17,12 +19,17 @@ function createMemoryRepo(seed = []) {
       rows.push(row);
       return { ...row };
     },
-    async adjustStock(id, delta) {
+    async adjustStock(id, delta, reason) {
       const row = rows.find((r) => r.id === id);
       if (!row) throw new HttpError(404, 'product not found');
       if (row.quantity + delta < 0) throw new HttpError(409, 'not enough stock');
       row.quantity += delta;
+      movements.push({ id: nextMovementId++, productId: id, delta, reason: reason ?? null, createdAt: new Date().toISOString() });
       return { ...row };
+    },
+    async history(id, limit = 50) {
+      if (!rows.some((r) => r.id === id)) throw new HttpError(404, 'product not found');
+      return movements.filter((m) => m.productId === id).reverse().slice(0, limit);
     },
   };
 }

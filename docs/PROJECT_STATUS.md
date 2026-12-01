@@ -9,7 +9,9 @@ Last updated with the commit that added this file. Everything below was run by t
 | Flutter screens | Verified locally with widget tests | `cd app && flutter test`: 8 pass, 3 opt-in tests skipped by default |
 | Flutter + real API + SQL Server together | Verified once, as a widget-test harness | `LIVE_API=... flutter test test/live_api_test.dart`. This is not a device, emulator or browser run. |
 | Screenshots in `docs/screenshots` | Rendered by `flutter test` from the real screens with a mocked API | `SCREENSHOT=1 flutter test test/screenshot_test.dart` |
-| GitHub Actions CI | Not validated on the current code | Last green run was an older commit. Recent commits were pushed with `[skip ci]`. CI does not run SQL or the opt-in tests. |
+| GitHub Actions CI | Jobs for API tests, Flutter tests and a SQL Server service container were added in phase 5 | The `sql` job applies `database/schema.sql` and runs the whole API suite, including the integration tests, against SQL Server 2022. Validation run: see the phase 5 row below |
+| Phase 5 validation run | PENDING | Being run now; this row is updated with the result |
+| docs/API.md | Written | Full endpoint reference for the app phase: auth, roles, request/response shapes, error codes, CSV notes |
 | Docker Compose | Written, never run | |
 | App on a device, emulator or browser | Never run | A browser attempt did not finish rendering in the 2 GB sandbox, so there is no evidence either way |
 | Authentication, roles, rate limiting (phase 1) | Implemented, verified on the in-memory repository | `cd api && npm test`: 22 tests pass at the time (12 new in `auth.test.js`): login, token expiry and tampering, role checks, user management, last-admin guard, login lockout, general rate limit, CORS |

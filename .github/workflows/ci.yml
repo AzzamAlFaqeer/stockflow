@@ -55,6 +55,23 @@ jobs:
       - name: Apply schema
         run: node scripts/apply-schema.js
         working-directory: api
+      # The upgrade script for databases created before product archiving: remove the column, run the
+      # script (adds it back), run it again (must be a no-op), and check the column exists.
+      - name: Check the archive upgrade script
+        run: |
+          node -e "
+            const sql=require('mssql');
+            sql.connect({server:process.env.DB_SERVER,database:'stockflow',user:process.env.DB_USER,password:process.env.DB_PASSWORD,options:{encrypt:false,trustServerCertificate:true}})
+              .then(p=>p.request().batch('ALTER TABLE dbo.Products DROP CONSTRAINT DF_Products_IsArchived; ALTER TABLE dbo.Products DROP COLUMN IsArchived;'))
+              .then(()=>process.exit(0)).catch(e=>{console.error(e.message);process.exit(1)})"
+          node scripts/apply-schema.js ../database/upgrade-archive.sql
+          node scripts/apply-schema.js ../database/upgrade-archive.sql
+          node -e "
+            const sql=require('mssql');
+            sql.connect({server:process.env.DB_SERVER,database:'stockflow',user:process.env.DB_USER,password:process.env.DB_PASSWORD,options:{encrypt:false,trustServerCertificate:true}})
+              .then(p=>p.request().query(\"SELECT COL_LENGTH('dbo.Products','IsArchived') AS n\"))
+              .then(r=>{console.log('IsArchived column length',r.recordset[0].n);process.exit(r.recordset[0].n?0:1)}).catch(e=>{console.error(e.message);process.exit(1)})"
+        working-directory: api
       - name: Run all tests against SQL Server
         run: npm test
         working-directory: api

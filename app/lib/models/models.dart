@@ -34,6 +34,7 @@ class Product {
   final int reorderLevel;
   final int? categoryId;
   final String? categoryName;
+  final bool isArchived;
   const Product({
     required this.id,
     required this.sku,
@@ -43,6 +44,7 @@ class Product {
     this.reorderLevel = 5,
     this.categoryId,
     this.categoryName,
+    this.isArchived = false,
   });
   factory Product.fromJson(Map<String, dynamic> j) => Product(
         id: j['id'] as int,
@@ -53,8 +55,9 @@ class Product {
         reorderLevel: _n(j['reorderLevel'] ?? 5).toInt(),
         categoryId: j['categoryId'] as int?,
         categoryName: j['categoryName'] as String?,
+        isArchived: j['isArchived'] == true,
       );
-  bool get isLow => quantity <= reorderLevel;
+  bool get isLow => !isArchived && quantity <= reorderLevel;
 }
 
 class ProductPage {

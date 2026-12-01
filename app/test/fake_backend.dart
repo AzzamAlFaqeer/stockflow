@@ -21,6 +21,7 @@ class FakeBackend {
   final List<Map<String, dynamic>> products = [
     {'id': 1, 'sku': 'CAB-1', 'name': 'كابل HDMI', 'price': 25, 'quantity': 60, 'reorderLevel': 15, 'categoryId': 1, 'categoryName': 'كابلات'},
     {'id': 2, 'sku': 'MSE-1', 'name': 'ماوس بلوتوث', 'price': 55, 'quantity': 2, 'reorderLevel': 6, 'categoryId': null, 'categoryName': null},
+    {'id': 3, 'sku': 'OLD-1', 'name': 'كابل قديم', 'price': 5, 'quantity': 0, 'reorderLevel': 0, 'categoryId': null, 'categoryName': null},
     ...List.generate(25, (i) => {'id': 10 + i, 'sku': 'BULK-$i', 'name': 'منتج $i', 'price': 10, 'quantity': 50, 'reorderLevel': 5, 'categoryId': 1, 'categoryName': 'كابلات'}),
   ];
 
@@ -58,7 +59,8 @@ class FakeBackend {
       final q = req.url.queryParameters['q'] ?? '';
       final page = int.parse(req.url.queryParameters['page'] ?? '1');
       final size = int.parse(req.url.queryParameters['pageSize'] ?? '20');
-      final hit = products.where((p) => q.isEmpty || (p['name'] as String).contains(q) || (p['sku'] as String).contains(q)).toList();
+      final arch = req.url.queryParameters['archived'];
+      final hit = products.where((p) => (arch == 'only') == (p['isArchived'] == true)).where((p) => q.isEmpty || (p['name'] as String).contains(q) || (p['sku'] as String).contains(q)).toList();
       final items = hit.skip((page - 1) * size).take(size).toList();
       return json({'items': items, 'total': hit.length, 'page': page, 'pageSize': size});
     }
@@ -70,7 +72,15 @@ class FakeBackend {
       products.insert(0, p);
       return json(p, 201);
     }
-    if (path == '/products/low-stock') return json(products.where((p) => p['quantity'] <= p['reorderLevel']).toList());
+    if (path == '/products/low-stock') return json(products.where((p) => p['isArchived'] != true && p['quantity'] <= p['reorderLevel']).toList());
+    final arc = RegExp(r'^/products/(\d+)/(archive|restore)$').firstMatch(path);
+    if (arc != null && req.method == 'POST') {
+      if (rank < 1) return json({'error': 'forbidden'}, 403);
+      final p = products.firstWhere((e) => e['id'] == int.parse(arc.group(1)!));
+      if (arc.group(2) == 'archive' && p['quantity'] != 0) return json({'error': 'only products with zero stock can be archived'}, 409);
+      p['isArchived'] = arc.group(2) == 'archive';
+      return json(p);
+    }
     if (path == '/categories') return json([{'id': 1, 'name': 'كابلات'}]);
     final stock = RegExp(r'^/products/(\d+)/stock$').firstMatch(path);
     if (stock != null && req.method == 'PATCH') {

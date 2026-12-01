@@ -261,4 +261,73 @@ void main() {
     final post = b.requests.lastWhere((r) => r.url.path == '/auth/change-password');
     expect(post.headers['authorization'], 'Bearer tok-demo-viewer');
   });
+
+  Future<void> openProduct(WidgetTester tester, String query, String name) async {
+    await tester.tap(find.text('المنتجات'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, query);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(name));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('archive: stock above zero is refused with an explanation and no request', (tester) async {
+    final b = FakeBackend();
+    await pumpApp(tester, b);
+    await login(tester, 'demo-manager');
+    await openProduct(tester, 'ماوس', 'ماوس بلوتوث');
+    await tester.tap(find.byTooltip('أرشفة المنتج'));
+    await tester.pumpAndSettle();
+    expect(find.text('لا يمكن الأرشفة بعد'), findsOneWidget);
+    expect(b.requests.any((r) => r.url.path.endsWith('/archive')), isFalse);
+  });
+
+  testWidgets('archive: zero-stock product is archived after confirming, listed under archived, and restored', (tester) async {
+    final b = FakeBackend();
+    await pumpApp(tester, b);
+    await login(tester, 'demo-manager');
+    await openProduct(tester, 'قديم', 'كابل قديم');
+
+    await tester.tap(find.byTooltip('أرشفة المنتج'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('إلغاء'));
+    await tester.pumpAndSettle();
+    expect(b.requests.any((r) => r.url.path.endsWith('/archive')), isFalse, reason: 'cancel sends nothing');
+
+    await tester.tap(find.byTooltip('أرشفة المنتج'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('أرشفة').last);
+    await tester.pumpAndSettle();
+    final post = b.requests.lastWhere((r) => r.url.path == '/products/3/archive');
+    expect(post.headers['authorization'], 'Bearer tok-demo-manager');
+    expect(find.textContaining('هذا المنتج مؤرشف'), findsOneWidget);
+    expect(find.text('حركة مخزون'), findsNothing, reason: 'no stock movements on an archived product');
+    expect(find.byTooltip('تعديل'), findsNothing);
+
+    // back to the list: gone from the default view, present under the archived chip
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('كابل قديم'), findsNothing);
+    await tester.tap(find.text('المؤرشفة'));
+    await tester.pumpAndSettle();
+    expect(b.requests.any((r) => r.url.path == '/products' && r.url.queryParameters['archived'] == 'only'), isTrue);
+    expect(find.text('كابل قديم'), findsOneWidget);
+
+    await tester.tap(find.text('كابل قديم'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('استعادة المنتج'));
+    await tester.pumpAndSettle();
+    expect(b.requests.any((r) => r.url.path == '/products/3/restore'), isTrue);
+    expect(find.textContaining('هذا المنتج مؤرشف'), findsNothing);
+    expect(find.text('حركة مخزون'), findsOneWidget);
+  });
+
+  testWidgets('archive: viewers get no archive button', (tester) async {
+    final b = FakeBackend();
+    await pumpApp(tester, b);
+    await login(tester, 'demo-viewer');
+    await openProduct(tester, 'ماوس', 'ماوس بلوتوث');
+    expect(find.byTooltip('أرشفة المنتج'), findsNothing);
+  });
 }

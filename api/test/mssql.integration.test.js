@@ -30,9 +30,10 @@ test('sql: create, duplicate sku, adjust stock and history', { skip }, async () 
 
 test('sql: search is parameterised (quote in query is harmless)', { skip }, async () => {
   const r = await repo();
-  const rows = await r.list("'; DROP TABLE dbo.Products; --");
-  assert.ok(Array.isArray(rows));
-  assert.ok((await r.list('')).length >= 0);
+  const rows = await r.list({ q: "'; DROP TABLE dbo.Products; --" });
+  assert.ok(Array.isArray(rows.items));
+  assert.equal(rows.total, 0);
+  assert.ok((await r.list({})).total >= 0);
 });
 
 test('sql: % and _ in a search match literally, not as wildcards', { skip }, async () => {
@@ -40,8 +41,8 @@ test('sql: % and _ in a search match literally, not as wildcards', { skip }, asy
   const tag = 'W' + Date.now();
   await r.create({ sku: tag + '-A', name: tag + ' 50% off', price: 1, quantity: 1 });
   await r.create({ sku: tag + '-B', name: tag + ' 50x off', price: 1, quantity: 1 });
-  assert.equal((await r.list(tag + ' 50%')).length, 1);
-  assert.equal((await r.list(tag + ' 5_ off')).length, 0);
+  assert.equal((await r.list({ q: tag + ' 50%' })).total, 1);
+  assert.equal((await r.list({ q: tag + ' 5_ off' })).total, 0);
 });
 
 test('sql: users - create, duplicate username, case-insensitive lookup, last-admin guard', { skip }, async () => {
@@ -102,4 +103,23 @@ test('sql: categories, reorder level, paging, sorting and low stock', { skip }, 
   const p1 = low.find((p) => p.sku === tag + '-1');
   assert.equal((await r.updateProduct(p1.id, { reorderLevel: 2, name: 'Renamed' })).name, 'Renamed');
   await assert.rejects(r.updateProduct(999999999, { name: 'Nope' }), (e) => e.status === 404);
+});
+
+test('sql: valuation and movement report', { skip }, async () => {
+  const r = await repo();
+  const tag = 'RP' + Date.now();
+  const u = await r.createUser({ username: tag.toLowerCase(), passwordHash: 'h', role: 'viewer' });
+  const a = await r.create({ sku: tag + '-A', name: tag + ' A', price: 2.5, quantity: 4 });
+  await r.create({ sku: tag + '-B', name: tag + ' B', price: 1, quantity: 10 });
+  const val = await r.valuation();
+  const mine = val.filter((p) => p.sku.startsWith(tag));
+  assert.equal(mine.length, 2);
+  assert.ok(val.every((p) => 'categoryName' in p && 'reorderLevel' in p));
+  await r.adjustStock(a.id, -1, { type: 'issue', userId: u.id });
+  const now = new Date();
+  const mv = await r.movements({ from: new Date(now.getTime() - 60000), toExclusive: new Date(now.getTime() + 60000), productId: a.id });
+  assert.equal(mv.length, 1);
+  assert.equal(mv[0].sku, tag + '-A');
+  assert.equal(mv[0].username, u.username);
+  assert.equal((await r.movements({ from: new Date(0), toExclusive: new Date(now.getTime() - 60000) })).length, 0);
 });

@@ -12,7 +12,10 @@ Last updated with the commit that added this file. Everything below was run by t
 | GitHub Actions CI | Not validated on the current code | Last green run was an older commit. Recent commits were pushed with `[skip ci]`. CI does not run SQL or the opt-in tests. |
 | Docker Compose | Written, never run | |
 | App on a device, emulator or browser | Never run | A browser attempt did not finish rendering in the 2 GB sandbox, so there is no evidence either way |
-| Authentication, rate limiting, pagination | Not implemented | Do not expose the API to the internet as is |
+| Authentication, roles, rate limiting (phase 1) | Implemented, verified on the in-memory repository | `cd api && npm test`: 22 tests pass (12 new in `auth.test.js`): login, token expiry and tampering, role checks, user management, last-admin guard, login lockout, general rate limit, CORS |
+| SQL Server users table and user queries (phase 1) | Written, NOT run | `dbo.Users` and the user methods in `repo.mssql.js` load but have not run against a SQL Server (none in the authoring sandbox). 1 new integration test exists and is skipped without `DB_SERVER`. Validated only when the CI SQL job lands |
+| Flutter app vs the phase 1 API | BROKEN until the login screen is built | The existing app sends no token, so every call now gets 401. Needs the login screen and token handling (UI phase) |
+| Pagination | Not implemented | Planned |
 
 ## Fixed during review
 - Search treated `%` and `_` as wildcards. Now literal.
@@ -25,5 +28,5 @@ Last updated with the commit that added this file. Everything below was run by t
 1. Run the app on a real device or emulator and check layout, keyboard handling and Arabic/RTL.
 2. Run `docker compose up` and fix whatever breaks.
 3. Run CI on the current code, and add the SQL tests to CI (a SQL Server service container).
-4. Add authentication and rate limiting; restrict CORS with `CORS_ORIGIN`.
+4. ~~Add authentication and rate limiting~~ done in phase 1 (API only). Set `AUTH_SECRET`; CORS is off unless `CORS_ORIGIN` is set (demo mode allows any origin). Rate limits are in memory, one process only.
 5. Add pagination to `GET /products`.

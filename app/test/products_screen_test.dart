@@ -31,4 +31,24 @@ void main() {
     expect(find.text('boom'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
   });
+
+  testWidgets('tapping a product shows its stock history', (tester) async {
+    final api = ApiClient('http://x', client: MockClient((req) async {
+      if (req.url.path.endsWith('/history')) {
+        return http.Response(jsonEncode([
+          {'id': 2, 'productId': 1, 'delta': -2, 'reason': null, 'createdAt': '2026-12-01T10:00:00.000Z'},
+          {'id': 1, 'productId': 1, 'delta': 5, 'reason': 'delivery', 'createdAt': '2026-12-01T09:00:00.000Z'},
+        ]), 200);
+      }
+      return http.Response(jsonEncode([{'id': 1, 'sku': 'A-1', 'name': 'Alpha', 'price': 10, 'quantity': 3}]), 200);
+    }));
+    await tester.pumpWidget(StockFlowApp(api: api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Alpha'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alpha: stock history'), findsOneWidget);
+    expect(find.text('+5'), findsOneWidget);
+    expect(find.text('delivery'), findsOneWidget);
+    expect(find.text('no reason given'), findsOneWidget);
+  });
 }

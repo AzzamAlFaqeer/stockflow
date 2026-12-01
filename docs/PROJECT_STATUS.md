@@ -14,10 +14,10 @@ Last updated with the commit that added this file. Everything below was run by t
 | App on a device, emulator or browser | Never run | A browser attempt did not finish rendering in the 2 GB sandbox, so there is no evidence either way |
 | Authentication, roles, rate limiting (phase 1) | Implemented, verified on the in-memory repository | `cd api && npm test`: 22 tests pass at the time (12 new in `auth.test.js`): login, token expiry and tampering, role checks, user management, last-admin guard, login lockout, general rate limit, CORS |
 | SQL Server users table and user queries (phase 1) | Written, NOT run | `dbo.Users` and the user methods in `repo.mssql.js` load but have not run against a SQL Server (none in the authoring sandbox). 1 new integration test exists and is skipped without `DB_SERVER`. Validated only when the CI SQL job lands |
-| Flutter app vs the phase 1 API | BROKEN until the login screen is built | The existing app sends no token, so every call now gets 401. Needs the login screen and token handling (UI phase) |
+| Flutter app vs the phase 1 API | BROKEN until the login screen is built | The existing app sends no token, so every call now gets 401. Phase 3 also changed the `GET /products` response shape, so the product list needs updating too. Needs the login screen and token handling (UI phase) |
 | Stock movements with type and user, audit log (phase 2) | Implemented, verified on the in-memory repository | `npm test`: 27 pass (5 new in `movements.test.js`): types match the sign of the delta, adjust and count need a reason, refused changes leave no rows, audit log is admin-only, newest first, pageable, with no write routes |
 | SQL side of phase 2 (Type/UserId columns, AuditLog table, append-only triggers, joined history) | Written, NOT run | Needs a SQL Server; 2 more integration tests exist (skipped without `DB_SERVER`), including a check that the triggers refuse UPDATE and DELETE. Validated only when the CI SQL job lands |
-| Categories, per-product reorder level, product edit, paging and sorting (phase 3) | Implemented, verified on the in-memory repository | `npm test`: 32 pass (5 new in `catalog.test.js`). `GET /products` now returns `{items, total, page, pageSize}` (breaking change for the old app), with `sort`, `dir`, `categoryId`, `q` |
+| Categories, per-product reorder level, product edit, paging and sorting (phase 3) | Implemented, verified on the in-memory repository | `npm test`: 32 pass (5 new in `catalog.test.js`). `GET /products` now returns `{items, total, page, pageSize}` (breaking change for the old app), with `q`, `categoryId`, `sort`, `dir`, `page`, `pageSize`. `PATCH /products/:id` edits name, price, reorder level and category, audited as `product.update`. `/products/low-stock` uses each product's own reorder level (optional `?threshold` override) |
 | SQL side of phase 3 (Categories table, ReorderLevel/CategoryId columns, OFFSET/FETCH paging, whitelisted sort) | Written, NOT run | Needs a SQL Server; 1 more integration test exists (skipped without `DB_SERVER`) |
 
 ## Fixed during review
@@ -32,4 +32,4 @@ Last updated with the commit that added this file. Everything below was run by t
 2. Run `docker compose up` and fix whatever breaks.
 3. Run CI on the current code, and add the SQL tests to CI (a SQL Server service container).
 4. ~~Add authentication and rate limiting~~ done in phase 1 (API only). Set `AUTH_SECRET`; CORS is off unless `CORS_ORIGIN` is set (demo mode allows any origin). Rate limits are in memory, one process only.
-5. Add pagination to `GET /products`.
+5. ~~Add pagination to `GET /products`~~ done in phase 3.

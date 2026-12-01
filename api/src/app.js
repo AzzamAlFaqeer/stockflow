@@ -1,18 +1,31 @@
 const express = require('express');
-const { validateProduct, validateDelta } = require('./validate');
+const { validateProduct, validateDelta, validateNewUser, validateUserUpdate } = require('./validate');
+const { hashPassword, verifyPassword, DUMMY_HASH, signToken, authenticate, requireRole } = require('./auth');
+const { createLimiter } = require('./ratelimit');
 
 // The repository is injected, so the same routes run on SQL Server in production
 // and on an in-memory store in tests.
-function createApp(repo) {
+function createApp(repo, opts = {}) {
+  const secret = opts.authSecret;
+  if (typeof secret !== 'string' || secret.length < 32) throw new Error('authSecret must be a string of at least 32 characters');
+  const tokenTtl = opts.tokenTtlSeconds || 8 * 60 * 60;
+  const corsOrigin = opts.corsOrigin; // undefined: no CORS headers at all (same-origin only)
+  const loginLimiter = opts.loginLimiter || createLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
+  const apiLimiter = opts.apiLimiter || createLimiter({ max: 600, windowMs: 15 * 60 * 1000 });
   const app = express();
+  app.set('trust proxy', opts.trustProxy ?? false);
   // Allow the Flutter web build (served from another origin) to call the API.
   app.use((req, res, next) => {
-    res.set('Access-Control-Allow-Origin', process.env.CORS_ORIGIN || '*');
-    res.set('Access-Control-Allow-Methods', 'GET,POST,PATCH,OPTIONS');
-    res.set('Access-Control-Allow-Headers', 'Content-Type');
+    if (corsOrigin) {
+      res.set('Access-Control-Allow-Origin', corsOrigin);
+      res.set('Vary', 'Origin');
+      res.set('Access-Control-Allow-Methods', 'GET,POST,PATCH,OPTIONS');
+      res.set('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+    }
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
   });
+  app.use((req, res, next) => (apiLimiter.hit(req.ip) ? res.status(429).json({ error: 'too many requests' }) : next()));
   app.use(express.json({ limit: '10kb' }));
 
   const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
@@ -23,17 +36,58 @@ function createApp(repo) {
 
   app.get('/health', (_req, res) => res.json({ ok: true }));
 
-  app.get('/products', wrap(async (req, res) => {
+  // Login. Failed attempts are counted per client address and username, so one account cannot be hammered
+  // and one address cannot spray many accounts.
+  app.post('/auth/login', wrap(async (req, res) => {
+    const { username, password } = req.body || {};
+    if (typeof username !== 'string' || typeof password !== 'string' || username.length > 40 || password.length > 200) {
+      return res.status(400).json({ error: 'username and password are required' });
+    }
+    const keys = [`ip:${req.ip}`, `user:${username.toLowerCase()}`];
+    if (keys.some((k) => loginLimiter.isBlocked(k))) return res.status(429).json({ error: 'too many failed attempts, try again later' });
+    const user = await repo.findUserByUsername(username);
+    const ok = verifyPassword(password, user ? user.passwordHash : DUMMY_HASH) && !!user && user.isActive;
+    if (!ok) {
+      keys.forEach((k) => loginLimiter.hit(k));
+      return res.status(401).json({ error: 'invalid username or password' });
+    }
+    loginLimiter.reset(`user:${username.toLowerCase()}`);
+    res.json({ token: signToken({ sub: user.id }, secret, tokenTtl), expiresIn: tokenTtl, user: { id: user.id, username: user.username, role: user.role } });
+  }));
+
+  // Everything below needs a valid token.
+  app.use(authenticate(repo, secret));
+  const viewer = requireRole('viewer');
+  const manager = requireRole('manager');
+  const admin = requireRole('admin');
+
+  app.get('/auth/me', (req, res) => res.json(req.user));
+
+  app.get('/users', admin, wrap(async (_req, res) => res.json(await repo.listUsers())));
+  app.post('/users', admin, wrap(async (req, res) => {
+    const err = validateNewUser(req.body);
+    if (err) return res.status(400).json({ error: err });
+    res.status(201).json(await repo.createUser({ username: req.body.username, passwordHash: hashPassword(req.body.password), role: req.body.role }));
+  }));
+  app.patch('/users/:id', admin, wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'invalid id' });
+    const err = validateUserUpdate(req.body);
+    if (err) return res.status(400).json({ error: err });
+    res.json(await repo.updateUser(id, { role: req.body.role, isActive: req.body.isActive }));
+  }));
+
+  app.get('/products', viewer, wrap(async (req, res) => {
     res.json(await repo.list(typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : ''));
   }));
 
-  app.get('/products/low-stock', wrap(async (req, res) => {
+  app.get('/products/low-stock', viewer, wrap(async (req, res) => {
     const t = req.query.threshold === undefined ? 5 : Number(req.query.threshold);
     if (!Number.isInteger(t) || t < 0) return res.status(400).json({ error: 'threshold must be an integer >= 0' });
     res.json(await repo.lowStock(t));
   }));
 
-  app.get('/products/:id/history', wrap(async (req, res) => {
+  app.get('/products/:id/history', viewer, wrap(async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'invalid id' });
     const limit = req.query.limit === undefined ? 50 : Number(req.query.limit);
@@ -41,13 +95,13 @@ function createApp(repo) {
     res.json(await repo.history(id, limit));
   }));
 
-  app.post('/products', wrap(async (req, res) => {
+  app.post('/products', manager, wrap(async (req, res) => {
     const err = validateProduct(req.body);
     if (err) return res.status(400).json({ error: err });
     res.status(201).json(await repo.create({ ...req.body, quantity: req.body.quantity ?? 0 }));
   }));
 
-  app.patch('/products/:id/stock', wrap(async (req, res) => {
+  app.patch('/products/:id/stock', manager, wrap(async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'invalid id' });
     const err = validateDelta(req.body);

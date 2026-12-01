@@ -16,3 +16,20 @@ function validateDelta(b) {
   return null;
 }
 module.exports = { validateProduct, validateDelta };
+const { ROLES } = require('./auth');
+function validateNewUser(b) {
+  if (!b || typeof b !== 'object') return 'body must be a JSON object';
+  if (typeof b.username !== 'string' || !/^[A-Za-z0-9_.-]{3,40}$/.test(b.username)) return 'username must be 3-40 letters, digits, . - or _';
+  if (typeof b.password !== 'string' || b.password.length < 10 || b.password.length > 200) return 'password must be 10-200 characters';
+  if (!ROLES.includes(b.role)) return `role must be one of ${ROLES.join(', ')}`;
+  return null;
+}
+function validateUserUpdate(b) {
+  if (!b || typeof b !== 'object') return 'body must be a JSON object';
+  if (b.role === undefined && b.isActive === undefined) return 'send role and/or isActive';
+  if (b.role !== undefined && !ROLES.includes(b.role)) return `role must be one of ${ROLES.join(', ')}`;
+  if (b.isActive !== undefined && typeof b.isActive !== 'boolean') return 'isActive must be true or false';
+  return null;
+}
+module.exports.validateNewUser = validateNewUser;
+module.exports.validateUserUpdate = validateUserUpdate;

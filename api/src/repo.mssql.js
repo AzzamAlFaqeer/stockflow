@@ -7,9 +7,56 @@ const likeEscape = (q) => q.replace(/[\\%_\[]/g, (c) => '\\' + c);
 
 const COLS = 'Id AS id, Sku AS sku, Name AS name, CAST(Price AS FLOAT) AS price, Quantity AS quantity';
 
+const USER_COLS = 'Id AS id, Username AS username, Role AS role, CAST(IsActive AS BIT) AS isActive';
+
 async function createMssqlRepo(config) {
   const pool = await new sql.ConnectionPool(config).connect();
   return {
+    // Users. getUser/listUsers never return the password hash; findUserByUsername does, for login only.
+    async countUsers() { return (await pool.request().query('SELECT COUNT(*) AS n FROM dbo.Users')).recordset[0].n; },
+    async getUser(id) {
+      const r = await pool.request().input('id', sql.Int, id).query(`SELECT ${USER_COLS} FROM dbo.Users WHERE Id = @id`);
+      return r.recordset[0] || null;
+    },
+    async findUserByUsername(name) {
+      const r = await pool.request().input('u', sql.NVarChar(40), String(name).slice(0, 40))
+        .query(`SELECT ${USER_COLS}, PasswordHash AS passwordHash FROM dbo.Users WHERE Username = @u`);
+      return r.recordset[0] || null;
+    },
+    async listUsers() { return (await pool.request().query(`SELECT ${USER_COLS} FROM dbo.Users ORDER BY Username`)).recordset; },
+    async createUser({ username, passwordHash, role }) {
+      try {
+        const r = await pool.request().input('u', sql.NVarChar(40), username).input('h', sql.NVarChar(200), passwordHash).input('r', sql.VarChar(10), role)
+          .query(`INSERT INTO dbo.Users (Username, PasswordHash, Role) OUTPUT INSERTED.Id AS id, INSERTED.Username AS username, INSERTED.Role AS role, INSERTED.IsActive AS isActive
+                  VALUES (@u, @h, @r)`);
+        return r.recordset[0];
+      } catch (e) {
+        if (e.number === 2627 || e.number === 2601) throw new HttpError(409, 'username already exists');
+        throw e;
+      }
+    },
+    // The last-active-admin check and the update run in one serializable transaction, so two concurrent requests cannot both remove an admin.
+    async updateUser(id, { role, isActive }) {
+      const tx = new sql.Transaction(pool);
+      await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+      try {
+        const cur = (await new sql.Request(tx).input('id', sql.Int, id).query(`SELECT ${USER_COLS} FROM dbo.Users WITH (UPDLOCK) WHERE Id = @id`)).recordset[0];
+        if (!cur) throw new HttpError(404, 'user not found');
+        const next = { role: role ?? cur.role, isActive: isActive ?? cur.isActive };
+        if (cur.role === 'admin' && cur.isActive && (next.role !== 'admin' || !next.isActive)) {
+          const n = (await new sql.Request(tx).query("SELECT COUNT(*) AS n FROM dbo.Users WITH (UPDLOCK) WHERE Role = 'admin' AND IsActive = 1")).recordset[0].n;
+          if (n <= 1) throw new HttpError(409, 'cannot remove the last active admin');
+        }
+        const r = await new sql.Request(tx).input('id', sql.Int, id).input('r', sql.VarChar(10), next.role).input('a', sql.Bit, next.isActive)
+          .query(`UPDATE dbo.Users SET Role = @r, IsActive = @a
+                  OUTPUT INSERTED.Id AS id, INSERTED.Username AS username, INSERTED.Role AS role, INSERTED.IsActive AS isActive WHERE Id = @id`);
+        await tx.commit();
+        return r.recordset[0];
+      } catch (e) {
+        try { await tx.rollback(); } catch (_) {}
+        throw e;
+      }
+    },
     async list(q = '') {
       const r = await pool.request()
         .input('q', sql.NVarChar(120), `%${likeEscape(q)}%`)

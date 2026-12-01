@@ -1,12 +1,35 @@
 // In-memory repository: same behaviour as the SQL Server one, used by tests and local demos.
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 
-function createMemoryRepo(seed = []) {
+function createMemoryRepo(seed = [], userSeed = []) {
   let rows = seed.map((r) => ({ ...r }));
   let nextId = rows.reduce((m, r) => Math.max(m, r.id), 0) + 1;
   const movements = []; // newest last; mirrors dbo.StockMovements
   let nextMovementId = 1;
+  const users = userSeed.map((u) => ({ isActive: true, ...u }));
+  let nextUserId = users.reduce((m, u) => Math.max(m, u.id), 0) + 1;
+  const pub = (u) => ({ id: u.id, username: u.username, role: u.role, isActive: u.isActive });
   return {
+    // Users. passwordHash never leaves the repository except through findUserByUsername (used for login).
+    async countUsers() { return users.length; },
+    async getUser(id) { const u = users.find((x) => x.id === id); return u ? pub(u) : null; },
+    async findUserByUsername(name) { const u = users.find((x) => x.username.toLowerCase() === String(name).toLowerCase()); return u ? { ...pub(u), passwordHash: u.passwordHash } : null; },
+    async listUsers() { return users.map(pub).sort((a, b) => a.username.localeCompare(b.username)); },
+    async createUser({ username, passwordHash, role }) {
+      if (users.some((u) => u.username.toLowerCase() === username.toLowerCase())) throw new HttpError(409, 'username already exists');
+      const u = { id: nextUserId++, username, passwordHash, role, isActive: true };
+      users.push(u);
+      return pub(u);
+    },
+    async updateUser(id, { role, isActive }) {
+      const u = users.find((x) => x.id === id);
+      if (!u) throw new HttpError(404, 'user not found');
+      const next = { role: role ?? u.role, isActive: isActive ?? u.isActive };
+      const losesAdmin = u.role === 'admin' && u.isActive && (next.role !== 'admin' || !next.isActive);
+      if (losesAdmin && users.filter((x) => x.role === 'admin' && x.isActive).length <= 1) throw new HttpError(409, 'cannot remove the last active admin');
+      Object.assign(u, next);
+      return pub(u);
+    },
     async list(q = '') {
       const s = q.toLowerCase();
       return rows.filter((r) => !s || r.name.toLowerCase().includes(s) || r.sku.toLowerCase().includes(s))

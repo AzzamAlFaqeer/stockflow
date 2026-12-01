@@ -17,6 +17,7 @@ Taken from the running Flutter web build against the demo API (synthetic data), 
 | ![Product detail and history](docs/screenshots/product-detail.png) | ![Stock movement validation](docs/screenshots/stock-adjust.png) |
 | ![Reports](docs/screenshots/reports.png) | ![Users (admin)](docs/screenshots/users.png) |
 | ![Audit log (admin)](docs/screenshots/audit.png) | ![Mobile width](docs/screenshots/mobile-products.png) |
+| ![Change password](docs/screenshots/change-password.png) | |
 
 ## What it shows
 - **Flutter**: model / service / screen split, injected HTTP client, loading, error and retry states, widget tests.
@@ -73,7 +74,7 @@ CI (`.github/workflows/ci.yml`) runs the API tests, the Flutter tests, and a `sq
 ## Honest status
 See `docs/PROJECT_STATUS.md` for the full verified / not verified / remaining table.
 - The API (auth, roles, rate limiting, paging, categories, movements, audit, reports) is verified by automated tests on the in-memory repository. The SQL Server code paths are covered by integration tests that run in CI's `sql` job; locally they are skipped without `DB_SERVER`.
-- The Flutter app (phase 6) is rebuilt for the current API: login with a stored token, role-aware navigation (viewer < manager < admin), dashboard, products (search, category, sort, paging, create/edit, reorder level), stock movements with type and reason, history, valuation and movement reports with CSV download, admin users and audit log. Arabic RTL, loading/error/empty states. 14 widget tests (app_test) plus 3 model tests run against a fake backend.
+- The Flutter app (phase 6) is rebuilt for the current API: login with a stored token, role-aware navigation (viewer < manager < admin), dashboard, products (search, category, sort, paging, create/edit, reorder level), stock movements with type and reason, history, valuation and movement reports with CSV download, admin users and audit log. Arabic RTL, loading/error/empty states. 15 widget tests (app_test) plus 3 model tests run against a fake backend.
 - **Verified in a real browser** (headless Chrome, Flutter web build) against the demo API with synthetic data: about 30 scripted checks plus screenshots, see below. **Not run on an Android device or emulator** (none available in the build environment). CSV download saves a file on web; on other platforms it copies the CSV text to the clipboard (no file plugin is bundled).
 - CI run #71 (manual dispatch) passed all three jobs, including the SQL Server job. The first run failed on a real schema-apply bug, since fixed. See `docs/PROJECT_STATUS.md`.
 - `docker-compose.yml` (SQL Server + schema init + API) is written but has not been run.

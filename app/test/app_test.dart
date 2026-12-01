@@ -1,0 +1,236 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'fake_backend.dart';
+
+void main() {
+  testWidgets('wrong password shows the error and stays on login', (tester) async {
+    final b = FakeBackend();
+    await pumpApp(tester, b);
+    await tester.enterText(find.widgetWithText(TextFormField, 'اسم المستخدم'), 'demo-admin');
+    await tester.enterText(find.widgetWithText(TextFormField, 'كلمة المرور'), 'wrong');
+    await tester.tap(find.text('تسجيل الدخول'));
+    await tester.pumpAndSettle();
+    expect(find.text('invalid credentials'), findsOneWidget);
+    expect(find.byIcon(Icons.logout), findsNothing);
+  });
+
+  testWidgets('empty form is rejected before any request', (tester) async {
+    final b = FakeBackend();
+    await pumpApp(tester, b);
+    await tester.tap(find.text('تسجيل الدخول'));
+    await tester.pumpAndSettle();
+    expect(find.text('أدخل اسم المستخدم'), findsOneWidget);
+    expect(b.requests.where((r) => r.url.path == '/auth/login'), isEmpty);
+  });
+
+  testWidgets('viewer sees dashboard stats, no admin tabs, no edit buttons', (tester) async {
+    final b = FakeBackend();
+    await pumpApp(tester, b);
+    await login(tester, 'demo-viewer');
+    expect(find.text('قيمة المخزون'), findsOneWidget);
+    expect(find.text('منتجات منخفضة المخزون'), findsOneWidget);
+    expect(find.text('ماوس بلوتوث'), findsOneWidget); // low-stock list
+    expect(find.text('المستخدمون'), findsNothing);
+    expect(find.text('السجل'), findsNothing);
+    await tester.tap(find.text('المنتجات'));
+    await tester.pumpAndSettle();
+    expect(find.text('منتج جديد'), findsNothing);
+  });
+
+  testWidgets('every request after login carries the bearer token', (tester) async {
+    final b = FakeBackend();
+    await pumpApp(tester, b);
+    await login(tester, 'demo-manager');
+    final authed = b.requests.where((r) => r.url.path != '/auth/login');
+    expect(authed, isNotEmpty);
+    expect(authed.every((r) => r.headers['authorization'] == 'Bearer tok-demo-manager'), isTrue);
+  });
+
+  testWidgets('admin gets users and audit tabs and they load', (tester) async {
+    final b = FakeBackend();
+    await pumpApp(tester, b);
+    await login(tester, 'demo-admin');
+    await tester.tap(find.text('المستخدمون'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('demo-manager'), findsOneWidget);
+    expect(find.text('نشط'), findsWidgets);
+    await tester.tap(find.text('السجل'));
+    await tester.pumpAndSettle();
+    expect(find.text('صرف مخزون'), findsWidgets);
+  });
+
+  testWidgets('saved token restores the session without a login screen', (tester) async {
+    final b = FakeBackend();
+    await pumpApp(tester, b, savedToken: 'tok-demo-manager');
+    expect(find.text('قيمة المخزون'), findsOneWidget);
+    expect(find.text('تسجيل الدخول'), findsNothing);
+  });
+
+  testWidgets('an expired token sends the user back to login with a notice', (tester) async {
+    final b = FakeBackend();
+    await pumpApp(tester, b);
+    await login(tester, 'demo-manager');
+    b.rejectToken = true;
+    await tester.tap(find.text('المنتجات'));
+    await tester.pumpAndSettle();
+    // trigger a fresh request
+    await tester.enterText(find.byType(TextField).first, 'كابل');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.text('انتهت الجلسة، سجّل الدخول من جديد'), findsOneWidget);
+  });
+
+  testWidgets('products: search sends q, paging sends page=2, errors can retry', (tester) async {
+    final b = FakeBackend();
+    await pumpApp(tester, b);
+    await login(tester, 'demo-manager');
+    await tester.tap(find.text('المنتجات'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('صفحة 1 من 2'), findsOneWidget);
+    await tester.tap(find.byTooltip('التالي'));
+    await tester.pumpAndSettle();
+    expect(b.requests.any((r) => r.url.path == '/products' && r.url.queryParameters['page'] == '2'), isTrue);
+    await tester.enterText(find.byType(TextField).first, 'ماوس');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(b.requests.any((r) => r.url.queryParameters['q'] == 'ماوس'), isTrue);
+    expect(find.text('ماوس بلوتوث'), findsWidgets);
+    await tester.enterText(find.byType(TextField).first, 'لا-يوجد');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.text('لا نتائج مطابقة للبحث'), findsOneWidget);
+    b.failProducts = true;
+    await tester.enterText(find.byType(TextField).first, 'x');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.text('boom'), findsOneWidget);
+    b.failProducts = false;
+    await tester.tap(find.text('إعادة المحاولة'));
+    await tester.pumpAndSettle();
+    expect(find.text('boom'), findsNothing);
+  });
+
+  testWidgets('stock: adjust needs a reason, issue cannot exceed stock, receive updates quantity', (tester) async {
+    final b = FakeBackend();
+    await pumpApp(tester, b);
+    await login(tester, 'demo-manager');
+    await tester.tap(find.text('المنتجات'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ماوس بلوتوث'));
+    await tester.pumpAndSettle();
+    expect(find.text('كابل HDMI'), findsNothing);
+    await tester.tap(find.text('حركة مخزون'));
+    await tester.pumpAndSettle();
+
+    // adjust without reason
+    await tester.tap(find.text('تعديل').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextFormField, 'الكمية'), '1');
+    await tester.tap(find.text('تسجيل الحركة'));
+    await tester.pumpAndSettle();
+    expect(find.text('السبب مطلوب لهذا النوع'), findsOneWidget);
+
+    // issue more than available (2)
+    await tester.tap(find.text('صرف'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextFormField, 'الكمية'), '5');
+    await tester.tap(find.text('تسجيل الحركة'));
+    await tester.pumpAndSettle();
+    expect(find.text('المتاح 2 فقط'), findsOneWidget);
+    expect(b.requests.where((r) => r.method == 'PATCH'), isEmpty);
+
+    // receive 10 -> quantity 12
+    await tester.tap(find.text('استلام'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextFormField, 'الكمية'), '10');
+    await tester.tap(find.text('تسجيل الحركة'));
+    await tester.pumpAndSettle();
+    final patch = b.requests.firstWhere((r) => r.method == 'PATCH');
+    expect(patch.body, contains('"delta":10'));
+    expect(patch.body, contains('"type":"receive"'));
+    expect(find.text('12'), findsWidgets);
+  });
+
+  testWidgets('reports: valuation, movements tab and CSV request with token', (tester) async {
+    final b = FakeBackend();
+    await pumpApp(tester, b);
+    await login(tester, 'demo-viewer');
+    await tester.tap(find.text('التقارير'));
+    await tester.pumpAndSettle();
+    expect(find.text('بدون تصنيف'), findsOneWidget);
+    await tester.tap(find.text('تنزيل CSV'));
+    await tester.pumpAndSettle();
+    final csv = b.requests.firstWhere((r) => r.url.path == '/reports/stock-valuation.csv');
+    expect(csv.headers['authorization'], 'Bearer tok-demo-viewer');
+    await tester.tap(find.text('حركات المخزون'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('طلب عميل'), findsOneWidget);
+  });
+
+  testWidgets('logout returns to the login screen', (tester) async {
+    final b = FakeBackend();
+    await pumpApp(tester, b);
+    await login(tester, 'demo-viewer');
+    await tester.tap(find.byIcon(Icons.logout));
+    await tester.pumpAndSettle();
+    expect(find.text('تسجيل الدخول'), findsOneWidget);
+  });
+
+  testWidgets('products: empty catalogue shows the empty state', (tester) async {
+    final b = FakeBackend()..emptyProducts = true;
+    await pumpApp(tester, b);
+    await login(tester, 'demo-viewer');
+    await tester.tap(find.text('المنتجات'));
+    await tester.pumpAndSettle();
+    expect(find.text('لا توجد منتجات بعد'), findsOneWidget);
+    expect(find.text('منتج جديد'), findsNothing);
+  });
+
+  testWidgets('product form: validates, creates with token, shows duplicate SKU error', (tester) async {
+    final b = FakeBackend();
+    await pumpApp(tester, b);
+    await login(tester, 'demo-manager');
+    await tester.tap(find.text('المنتجات'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('منتج جديد'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('إضافة'));
+    await tester.pumpAndSettle();
+    expect(b.requests.any((r) => r.method == 'POST' && r.url.path == '/products'), isFalse);
+    await tester.enterText(find.widgetWithText(TextFormField, 'الرمز (SKU)'), 'CAB-1');
+    await tester.enterText(find.widgetWithText(TextFormField, 'الاسم'), 'كابل جديد');
+    await tester.enterText(find.widgetWithText(TextFormField, 'السعر'), '12.5');
+    await tester.tap(find.text('إضافة'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('sku already exists'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextFormField, 'الرمز (SKU)'), 'NEW-1');
+    await tester.tap(find.text('إضافة'));
+    await tester.pumpAndSettle();
+    final post = b.requests.lastWhere((r) => r.method == 'POST' && r.url.path == '/products');
+    expect(post.headers['authorization'], 'Bearer tok-demo-manager');
+    expect(post.body, contains('NEW-1'));
+    expect(find.text('كابل جديد'), findsWidgets);
+  });
+
+  testWidgets('users: role change and active toggle send PATCH', (tester) async {
+    final b = FakeBackend();
+    await pumpApp(tester, b);
+    await login(tester, 'demo-admin');
+    await tester.tap(find.text('المستخدمون'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(Switch).at(1));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Switch).at(1), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(b.userPatches.length, 1);
+    expect(b.userPatches.values.first, {'isActive': false});
+    expect(find.text('معطّل'), findsWidgets);
+    await tester.ensureVisible(find.byType(DropdownButton<String>).at(0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButton<String>).at(0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('مدير مخزون').last);
+    await tester.pumpAndSettle();
+    expect(b.userPatches.values.any((v) => v['role'] == 'manager'), isTrue);
+  });
+}

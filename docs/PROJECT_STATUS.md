@@ -4,9 +4,9 @@ Last updated with the commit that added this file. Everything below was run by t
 
 | Area | State | Evidence |
 |---|---|---|
-| API logic (routes, validation, status codes) | Verified locally | `cd api && npm test`: 46 tests, 38 pass and 8 skip without a SQL Server (the skipped ones are the SQL integration tests, which run in CI). Every route is covered on the in-memory repository |
+| API logic (routes, validation, status codes) | Verified locally | `cd api && npm test`: 48 tests, 39 pass and 9 skip without a SQL Server (the skipped ones are the SQL integration tests, which run in CI). Every route is covered on the in-memory repository |
 | SQL Server repository and schema | Verified locally against SQL Server 2022 Developer | `DB_SERVER=... npm test`: 13 of 13, including transaction rollback, duplicate SKU, literal `%` search |
-| Flutter screens | Verified locally with widget tests | `cd app && flutter test`: 18 pass (`app_test.dart` x15 against a fake backend, `models_test.dart` x3). The old product-list tests were replaced |
+| Flutter screens | Verified locally with widget tests | `cd app && flutter test`: 21 pass (`app_test.dart` x18 against a fake backend, `models_test.dart` x3). The old product-list tests were replaced |
 | Flutter web + real demo API | Verified in a real browser (phase 6) | Headless Chrome drove the Flutter web build against `api/src/server.js` in demo mode seeded by `api/scripts/seed-demo.js`: all three roles, search, paging, validation, stock movement, reports, CSV download, users, audit, mobile width. Not run against SQL Server through the UI. |
 | Screenshots in `docs/screenshots` | Taken from the running web build in a browser | Synthetic demo data |
 | GitHub Actions CI | Jobs for API tests, Flutter tests and a SQL Server service container were added in phase 5 | The `sql` job applies `database/schema.sql` and runs the whole API suite, including the integration tests, against SQL Server 2022. Validation run: see the phase 5 row below |
@@ -47,8 +47,14 @@ Last updated with the commit that added this file. Everything below was run by t
 - App: lock icon in the top bar opens a dialog with validation and Arabic error messages. Verified in a real browser against the demo API: wrong current password shows the error and keeps the dialog open, success shows a confirmation, the old password is then rejected at login and the new one works. Widget test covers the same.
 - Limit: tokens are stateless, so a token issued before the change stays valid until it expires (8 hours). Revoking them needs a token version column; not built.
 
+## Product archive (review round)
+- `POST /products/:id/archive` and `/restore` (manager and admin). A product can be archived only at zero stock (409 otherwise), so archiving never hides value. Archived products leave the default product list, low-stock and the valuation report, can be listed with `GET /products?archived=only|include`, keep their full movement history (history and the movement report still show them), cannot be edited or have stock moved until restored (409), and keep their SKU reserved. Archive and restore are idempotent and audited as `product.archive` / `product.restore` (once per real change).
+- SQL: new `Products.IsArchived BIT NOT NULL DEFAULT 0` in `database/schema.sql`; `database/upgrade-archive.sql` adds it to an existing database (idempotent). The zero-stock check is inside the UPDATE statement and the stock update checks `IsArchived = 0`, so concurrent changes cannot slip past either rule.
+- App: archive/restore button in the product detail (confirm dialog; an explanation instead when stock is above zero), banner on archived products, "المؤرشفة" filter chip on the list. Verified in a real browser against the demo API: archive confirm dialog, archived banner with the edit and stock buttons gone, API shows it only under `archived=only`, restore brings it back (I viewed the screenshots). Widget tests cover the refusal, cancel, archive, list filter, restore and the viewer case.
+- SQL verification: the new SQL integration test (`sql: archive ...`) and an upgrade-script check (drop the column, run the script twice, confirm the column) were added to the CI `sql` job. They were not run locally (no SQL Server here); they count as verified only once that job's output is read.
+
 ## Remaining before this can be called production-ready
 1. Run the app on a real Android device or emulator and check keyboard handling (RTL and layout were checked in a browser only). The Build APK workflow exists; its result is not recorded here.
 2. Run `docker compose up` and fix whatever breaks.
-3. Products cannot be archived or deleted yet (needs a column and changes in about six SQL queries; not done because it cannot be verified without a SQL Server here).
+3. Products cannot be deleted for good (by design: archive keeps history). Archive's SQL side still needs its first CI run.
 4. Authentication, rate limiting, pagination and reports are done (phases 1 to 4). Set `AUTH_SECRET`; CORS is off unless `CORS_ORIGIN` is set (demo mode allows any origin). Rate limits are in memory, one process only.

@@ -112,3 +112,9 @@ The audit log is newest-first, paged by passing the last seen id as `before`, fi
 
 `GET /health` -> `{ "ok": true }`, no token needed. Request bodies are capped at 10 KB; malformed JSON gets a JSON 400, not an HTML error page.
 CORS: no headers at all unless the server sets `CORS_ORIGIN` (demo mode sets none). A Flutter mobile app does not need CORS; a web build does.
+
+## Product archive
+- `GET /products` accepts `archived=exclude` (default), `include` or `only`. Every product has `isArchived`.
+- `POST /products/:id/archive` (manager+): 200 with the product; 409 `only products with zero stock can be archived`; 404 unknown id. Already archived is a no-op 200.
+- `POST /products/:id/restore` (manager+): 200 with the product. Already active is a no-op 200.
+- While archived: `PATCH /products/:id` and `PATCH /products/:id/stock` answer 409 `product is archived, restore it first`; the product is left out of `/products/low-stock` and `/reports/stock-valuation`; history and the movement report still include it.

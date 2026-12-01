@@ -16,3 +16,6 @@ With Docker, `docker-compose.yml` is the intended route but has not been run.
 ## Flutter app against the API
 
 The old `live_api_test.dart` was removed in phase 6. To try the UI against a SQL Server backed API, start the API with `DB_SERVER` set, run `node api/scripts/seed-demo.js` if you want sample data, then `cd app && flutter run -d chrome --dart-define=API_URL=http://localhost:3000`. The browser run in `PROJECT_STATUS.md` used the in-memory demo API, not SQL Server.
+
+## Upgrading an existing database
+`database/schema.sql` drops and recreates every table, so it is only for fresh databases. To add the product archive column to a database you want to keep: `DB_SERVER=... DB_USER=sa DB_PASSWORD=... node api/scripts/apply-schema.js database/upgrade-archive.sql`. It is safe to run twice.

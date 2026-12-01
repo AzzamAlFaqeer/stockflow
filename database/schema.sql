@@ -30,6 +30,7 @@ CREATE TABLE dbo.Products (
     Quantity   INT            NOT NULL CONSTRAINT DF_Products_Quantity DEFAULT 0 CHECK (Quantity >= 0),
     ReorderLevel INT          NOT NULL CONSTRAINT DF_Products_Reorder DEFAULT 5 CHECK (ReorderLevel >= 0),
     CategoryId INT            NULL REFERENCES dbo.Categories(Id),
+    IsArchived BIT            NOT NULL CONSTRAINT DF_Products_IsArchived DEFAULT 0,
     CreatedAt  DATETIME2      NOT NULL CONSTRAINT DF_Products_CreatedAt DEFAULT SYSUTCDATETIME()
 );
 CREATE TABLE dbo.StockMovements (

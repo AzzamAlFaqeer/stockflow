@@ -6,6 +6,7 @@ GO
 IF OBJECT_ID('dbo.AuditLog') IS NOT NULL DROP TABLE dbo.AuditLog;
 IF OBJECT_ID('dbo.StockMovements') IS NOT NULL DROP TABLE dbo.StockMovements;
 IF OBJECT_ID('dbo.Products') IS NOT NULL DROP TABLE dbo.Products;
+IF OBJECT_ID('dbo.Categories') IS NOT NULL DROP TABLE dbo.Categories;
 IF OBJECT_ID('dbo.Users') IS NOT NULL DROP TABLE dbo.Users;
 GO
 -- Roles: viewer (read), manager (+ create products, adjust stock), admin (+ manage users).
@@ -17,12 +18,18 @@ CREATE TABLE dbo.Users (
     IsActive     BIT           NOT NULL CONSTRAINT DF_Users_IsActive DEFAULT 1,
     CreatedAt    DATETIME2     NOT NULL CONSTRAINT DF_Users_CreatedAt DEFAULT SYSUTCDATETIME()
 );
+CREATE TABLE dbo.Categories (
+    Id    INT IDENTITY(1,1) PRIMARY KEY,
+    Name  NVARCHAR(60) NOT NULL UNIQUE
+);
 CREATE TABLE dbo.Products (
     Id         INT IDENTITY(1,1) PRIMARY KEY,
     Sku        NVARCHAR(40)   NOT NULL UNIQUE,
     Name       NVARCHAR(120)  NOT NULL,
     Price      DECIMAL(10,2)  NOT NULL CHECK (Price >= 0),
     Quantity   INT            NOT NULL CONSTRAINT DF_Products_Quantity DEFAULT 0 CHECK (Quantity >= 0),
+    ReorderLevel INT          NOT NULL CONSTRAINT DF_Products_Reorder DEFAULT 5 CHECK (ReorderLevel >= 0),
+    CategoryId INT            NULL REFERENCES dbo.Categories(Id),
     CreatedAt  DATETIME2      NOT NULL CONSTRAINT DF_Products_CreatedAt DEFAULT SYSUTCDATETIME()
 );
 CREATE TABLE dbo.StockMovements (
@@ -34,6 +41,7 @@ CREATE TABLE dbo.StockMovements (
     UserId     INT           NULL REFERENCES dbo.Users(Id),
     CreatedAt  DATETIME2     NOT NULL CONSTRAINT DF_Movements_CreatedAt DEFAULT SYSUTCDATETIME()
 );
+CREATE INDEX IX_Products_Category ON dbo.Products(CategoryId);
 CREATE INDEX IX_StockMovements_Product ON dbo.StockMovements(ProductId, CreatedAt DESC);
 -- Append-only audit log of who did what.
 CREATE TABLE dbo.AuditLog (

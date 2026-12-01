@@ -16,6 +16,7 @@ class FakeBackend {
   bool failProducts = false;
   bool rejectToken = false;
   bool emptyProducts = false;
+  final Map<String, String> passwords = {};
   final Map<int, Map<String, dynamic>> userPatches = {};
   final List<Map<String, dynamic>> products = [
     {'id': 1, 'sku': 'CAB-1', 'name': 'كابل HDMI', 'price': 25, 'quantity': 60, 'reorderLevel': 15, 'categoryId': 1, 'categoryName': 'كابلات'},
@@ -43,6 +44,13 @@ class FakeBackend {
     final me = _userFor(auth.replaceFirst('Bearer ', ''));
     final rank = {'viewer': 0, 'manager': 1, 'admin': 2}[me['role']]!;
 
+    if (path == '/auth/change-password' && req.method == 'POST') {
+      final b = jsonDecode(req.body) as Map<String, dynamic>;
+      final name = me['username']!;
+      if (b['currentPassword'] != (passwords[name] ?? 'demo-password-123')) return json({'error': 'current password is wrong'}, 403);
+      passwords[name] = b['newPassword'] as String;
+      return json({'ok': true});
+    }
     if (path == '/auth/me') return json({'id': 1, ...me});
     if (path == '/products' && req.method == 'GET') {
       if (failProducts) return json({'error': 'boom'}, 500);

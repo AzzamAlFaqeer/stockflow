@@ -233,4 +233,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(b.userPatches.values.any((v) => v['role'] == 'manager'), isTrue);
   });
+
+  testWidgets('change password: validates, shows the server error, then succeeds', (tester) async {
+    final b = FakeBackend();
+    await pumpApp(tester, b);
+    await login(tester, 'demo-viewer');
+    await tester.tap(find.byTooltip('تغيير كلمة المرور'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('حفظ'));
+    await tester.pumpAndSettle();
+    expect(find.text('مطلوبة'), findsOneWidget);
+    expect(b.requests.any((r) => r.url.path == '/auth/change-password'), isFalse);
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'كلمة المرور الحالية'), 'not-the-password');
+    await tester.enterText(find.widgetWithText(TextFormField, 'كلمة المرور الجديدة'), 'brand-new-password');
+    await tester.enterText(find.widgetWithText(TextFormField, 'تأكيد كلمة المرور الجديدة'), 'brand-new-password');
+    await tester.tap(find.text('حفظ'));
+    await tester.pumpAndSettle();
+    expect(find.text('كلمة المرور الحالية غير صحيحة'), findsOneWidget);
+    expect(find.text('تغيير كلمة المرور'), findsWidgets, reason: 'dialog stays open and the session is not expired');
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'كلمة المرور الحالية'), 'demo-password-123');
+    await tester.tap(find.text('حفظ'));
+    await tester.pumpAndSettle();
+    expect(b.passwords['demo-viewer'], 'brand-new-password');
+    expect(find.textContaining('تم تغيير كلمة المرور'), findsOneWidget);
+    final post = b.requests.lastWhere((r) => r.url.path == '/auth/change-password');
+    expect(post.headers['authorization'], 'Bearer tok-demo-viewer');
+  });
 }

@@ -32,9 +32,16 @@ class _ProductsScreenState extends State<ProductsScreen> {
       await action();
       _reload();
     } on ApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      _toast(e.message);
+    } catch (_) {
+      // Network failure, timeout or unreadable response: tell the user instead of failing silently.
+      _toast('Could not reach the server. Check your connection and try again.');
     }
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _addDialog() async {
@@ -56,9 +63,13 @@ class _ProductsScreenState extends State<ProductsScreen> {
       ),
     );
     if (ok != true) return;
+    // Reject unreadable numbers here instead of silently turning them into 0 or -1.
+    final parsedPrice = double.tryParse(price.text.trim());
+    final parsedQty = int.tryParse(qty.text.trim().isEmpty ? '0' : qty.text.trim());
+    if (parsedPrice == null) return _toast('Price must be a number');
+    if (parsedQty == null) return _toast('Quantity must be a whole number');
     await _run(() async {
-      await widget.api.create(
-          sku: sku.text.trim(), name: name.text.trim(), price: double.tryParse(price.text) ?? -1, quantity: int.tryParse(qty.text) ?? 0);
+      await widget.api.create(sku: sku.text.trim(), name: name.text.trim(), price: parsedPrice, quantity: parsedQty);
     });
   }
 

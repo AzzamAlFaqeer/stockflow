@@ -25,3 +25,17 @@ class Product {
   /// Low stock rule used for the red badge in the UI.
   bool isLow([int threshold = 5]) => quantity <= threshold;
 }
+
+/// One row of a product's stock history (a +/- change with an optional reason).
+class StockMovement {
+  final int delta;
+  final String? reason;
+  final DateTime createdAt;
+  const StockMovement({required this.delta, this.reason, required this.createdAt});
+
+  factory StockMovement.fromJson(Map<String, dynamic> json) => StockMovement(
+        delta: json['delta'] as int,
+        reason: json['reason'] as String?,
+        createdAt: DateTime.parse(json['createdAt'] as String),
+      );
+}

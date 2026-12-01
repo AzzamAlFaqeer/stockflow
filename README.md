@@ -8,10 +8,15 @@ Flutter app  --HTTP/JSON-->  Express API  --parameterised T-SQL-->  SQL Server
  (app/)                       (api/)                                 (database/)
 ```
 
-## Screenshot
-![Product list](docs/screenshots/products.png)
+## Screenshots
+Taken from the running Flutter web build against the demo API (synthetic data), in a real browser (headless Chrome).
 
-Product list and stock-history sheet (`docs/screenshots/history.png`) rendered from the real screens by `app/test/screenshot_test.dart` with a mocked API (not a live server). **The screens predate the API's auth and paging changes and do not work against the current API yet; see Honest status.**
+| | |
+|---|---|
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Products](docs/screenshots/products.png) |
+| ![Product detail and history](docs/screenshots/product-detail.png) | ![Stock movement validation](docs/screenshots/stock-adjust.png) |
+| ![Reports](docs/screenshots/reports.png) | ![Users (admin)](docs/screenshots/users.png) |
+| ![Audit log (admin)](docs/screenshots/audit.png) | ![Mobile width](docs/screenshots/mobile-products.png) |
 
 ## What it shows
 - **Flutter**: model / service / screen split, injected HTTP client, loading, error and retry states, widget tests.
@@ -31,9 +36,11 @@ AUTH_SECRET=<at least 32 random characters> \
 ADMIN_USERNAME=admin ADMIN_PASSWORD=<first admin's password, one-time> \
 npm start
 ```
-Flutter app (Android emulator reaches the API at 10.0.2.2) - **needs the UI phase first, see Honest status**:
+Flutter app (Android emulator reaches the API at 10.0.2.2; for the web build use the API's own address):
 ```bash
 cd app && flutter run --dart-define=API_URL=http://10.0.2.2:3000
+# browser: flutter run -d chrome --dart-define=API_URL=http://localhost:3000
+# optional demo data for the UI (API running): node api/scripts/seed-demo.js
 ```
 
 ## API
@@ -66,10 +73,12 @@ CI (`.github/workflows/ci.yml`) runs the API tests, the Flutter tests, and a `sq
 ## Honest status
 See `docs/PROJECT_STATUS.md` for the full verified / not verified / remaining table.
 - The API (auth, roles, rate limiting, paging, categories, movements, audit, reports) is verified by automated tests on the in-memory repository. The SQL Server code paths are covered by integration tests that run in CI's `sql` job; locally they are skipped without `DB_SERVER`.
-- **The Flutter app does not work against the current API yet**: it sends no auth token (everything answers 401) and still expects the old product-list shape. The screens are real and widget-tested, but the login screen and the API client update are the next phase of work.
-- The Flutter app was never run on a device, emulator or browser. The screenshots come from a `flutter test` render with a mocked API.
+- The Flutter app (phase 6) is rebuilt for the current API: login with a stored token, role-aware navigation (viewer < manager < admin), dashboard, products (search, category, sort, paging, create/edit, reorder level), stock movements with type and reason, history, valuation and movement reports with CSV download, admin users and audit log. Arabic RTL, loading/error/empty states. 14 widget tests (app_test) plus 3 model tests run against a fake backend.
+- **Verified in a real browser** (headless Chrome, Flutter web build) against the demo API with synthetic data: about 30 scripted checks plus screenshots, see below. **Not run on an Android device or emulator** (none available in the build environment). CSV download saves a file on web; on other platforms it copies the CSV text to the clipboard (no file plugin is bundled).
 - CI run #71 (manual dispatch) passed all three jobs, including the SQL Server job. The first run failed on a real schema-apply bug, since fixed. See `docs/PROJECT_STATUS.md`.
 - `docker-compose.yml` (SQL Server + schema init + API) is written but has not been run.
 - Security notes: passwords are scrypt-hashed, tokens are HMAC-signed and expire, queries are parameterised, search treats `%` and `_` literally, numbers are range-checked to fit the column types, bad JSON gets a JSON 400, login failures lock out after 5 tries per 15 minutes, and a general API rate limit applies. CORS sends no headers unless `CORS_ORIGIN` is set. Rate limits are per-process (in memory), so scale-out needs a shared store.
+
+Architecture: `docs/ARCHITECTURE.md`.
 
 License: MIT

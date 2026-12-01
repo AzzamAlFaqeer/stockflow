@@ -1,5 +1,8 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
 jobs:
   api:
     runs-on: ubuntu-latest
@@ -17,3 +20,41 @@ jobs:
         with: { channel: stable }
       - run: flutter pub get && flutter test
         working-directory: app
+  # Runs the full API suite against a real SQL Server 2022, including the
+  # integration tests that are skipped locally without DB_SERVER.
+  sql:
+    runs-on: ubuntu-latest
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_SA_PASSWORD: CI-Str0ng!Passw0rd
+        ports:
+          - 1433:1433
+    env:
+      DB_SERVER: 127.0.0.1
+      DB_USER: sa
+      DB_PASSWORD: CI-Str0ng!Passw0rd
+      DB_ENCRYPT: "false"
+      DB_TRUST_CERT: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install
+        working-directory: api
+      - name: Wait for SQL Server
+        run: |
+          for i in $(seq 1 30); do
+            node -e "require('mssql').connect({server:'127.0.0.1',user:'sa',password:process.env.DB_PASSWORD,options:{encrypt:false}}).then(p=>p.close()).then(()=>process.exit(0)).catch(()=>process.exit(1))" && exit 0
+            sleep 2
+          done
+          echo "SQL Server did not come up" && exit 1
+        working-directory: api
+      - name: Apply schema
+        run: node scripts/apply-schema.js
+        working-directory: api
+      - name: Run all tests against SQL Server
+        run: npm test
+        working-directory: api

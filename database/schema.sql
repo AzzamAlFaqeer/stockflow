@@ -3,6 +3,7 @@ IF DB_ID('stockflow') IS NULL CREATE DATABASE stockflow;
 GO
 USE stockflow;
 GO
+IF OBJECT_ID('dbo.AuditLog') IS NOT NULL DROP TABLE dbo.AuditLog;
 IF OBJECT_ID('dbo.StockMovements') IS NOT NULL DROP TABLE dbo.StockMovements;
 IF OBJECT_ID('dbo.Products') IS NOT NULL DROP TABLE dbo.Products;
 IF OBJECT_ID('dbo.Users') IS NOT NULL DROP TABLE dbo.Users;
@@ -28,10 +29,30 @@ CREATE TABLE dbo.StockMovements (
     Id         INT IDENTITY(1,1) PRIMARY KEY,
     ProductId  INT           NOT NULL REFERENCES dbo.Products(Id),
     Delta      INT           NOT NULL CHECK (Delta <> 0),
+    Type       VARCHAR(10)   NOT NULL CHECK (Type IN ('receive','issue','adjust','count')),
     Reason     NVARCHAR(200) NULL,
+    UserId     INT           NULL REFERENCES dbo.Users(Id),
     CreatedAt  DATETIME2     NOT NULL CONSTRAINT DF_Movements_CreatedAt DEFAULT SYSUTCDATETIME()
 );
 CREATE INDEX IX_StockMovements_Product ON dbo.StockMovements(ProductId, CreatedAt DESC);
+-- Append-only audit log of who did what.
+CREATE TABLE dbo.AuditLog (
+    Id         INT IDENTITY(1,1) PRIMARY KEY,
+    UserId     INT           NULL REFERENCES dbo.Users(Id),
+    Action     VARCHAR(40)   NOT NULL,
+    EntityType VARCHAR(20)   NOT NULL,
+    EntityId   INT           NULL,
+    Detail     NVARCHAR(300) NULL,
+    CreatedAt  DATETIME2     NOT NULL CONSTRAINT DF_Audit_CreatedAt DEFAULT SYSUTCDATETIME()
+);
+CREATE INDEX IX_AuditLog_Action ON dbo.AuditLog(Action, Id DESC);
+GO
+-- Movements and the audit log are history: the database itself refuses to change or delete rows.
+CREATE TRIGGER dbo.TR_StockMovements_Immutable ON dbo.StockMovements INSTEAD OF UPDATE, DELETE AS
+BEGIN RAISERROR('StockMovements is append-only', 16, 1); END;
+GO
+CREATE TRIGGER dbo.TR_AuditLog_Immutable ON dbo.AuditLog INSTEAD OF UPDATE, DELETE AS
+BEGIN RAISERROR('AuditLog is append-only', 16, 1); END;
 GO
 INSERT INTO dbo.Products (Sku, Name, Price, Quantity) VALUES
  ('USB-C-1M', N'USB-C cable 1m', 19.00, 120),

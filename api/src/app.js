@@ -1,5 +1,5 @@
 const express = require('express');
-const { validateProduct, validateDelta, validateNewUser, validateUserUpdate } = require('./validate');
+const { validateProduct, validateProductUpdate, validateCategory, validateDelta, validateNewUser, validateUserUpdate } = require('./validate');
 const { hashPassword, verifyPassword, DUMMY_HASH, signToken, authenticate, requireRole } = require('./auth');
 const { createLimiter } = require('./ratelimit');
 
@@ -91,13 +91,33 @@ function createApp(repo, opts = {}) {
     res.json(u);
   }));
 
+  const SORTS = ['name', 'sku', 'quantity', 'price'];
+  const intParam = (v, def, min, max) => (v === undefined ? def : (/^\d+$/.test(v) && Number(v) >= min && Number(v) <= max ? Number(v) : null));
+  // Paged list: { items, total, page, pageSize }. Filters: q, categoryId. Sort: sort=name|sku|quantity|price, dir=asc|desc.
   app.get('/products', viewer, wrap(async (req, res) => {
-    res.json(await repo.list(typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : ''));
+    const { q, sort = 'name', dir = 'asc' } = req.query;
+    const page = intParam(req.query.page, 1, 1, 1000000);
+    const pageSize = intParam(req.query.pageSize, 25, 1, 100);
+    const categoryId = intParam(req.query.categoryId, undefined, 1, 2147483647);
+    if (page === null || pageSize === null || categoryId === null) return res.status(400).json({ error: 'page, pageSize (1-100) and categoryId must be positive integers' });
+    if (!SORTS.includes(sort) || !['asc', 'desc'].includes(dir)) return res.status(400).json({ error: `sort must be one of ${SORTS.join(', ')}; dir asc or desc` });
+    const out = await repo.list({ q: typeof q === 'string' ? q.slice(0, 100) : '', categoryId, sort, dir, page, pageSize });
+    res.json({ ...out, page, pageSize });
   }));
 
+  app.get('/categories', viewer, wrap(async (_req, res) => res.json(await repo.listCategories())));
+  app.post('/categories', manager, wrap(async (req, res) => {
+    const err = validateCategory(req.body);
+    if (err) return res.status(400).json({ error: err });
+    const c = await repo.createCategory(req.body.name.trim());
+    await repo.addAudit({ userId: req.user.id, action: 'category.create', entityType: 'category', entityId: c.id, detail: c.name });
+    res.status(201).json(c);
+  }));
+
+  // Products at or below their own reorder level, or below ?threshold=N when given.
   app.get('/products/low-stock', viewer, wrap(async (req, res) => {
-    const t = req.query.threshold === undefined ? 5 : Number(req.query.threshold);
-    if (!Number.isInteger(t) || t < 0) return res.status(400).json({ error: 'threshold must be an integer >= 0' });
+    const t = req.query.threshold === undefined ? undefined : Number(req.query.threshold);
+    if (t !== undefined && (!Number.isInteger(t) || t < 0)) return res.status(400).json({ error: 'threshold must be an integer >= 0' });
     res.json(await repo.lowStock(t));
   }));
 
@@ -115,6 +135,17 @@ function createApp(repo, opts = {}) {
     const created = await repo.create({ ...req.body, quantity: req.body.quantity ?? 0 });
     await repo.addAudit({ userId: req.user.id, action: 'product.create', entityType: 'product', entityId: created.id, detail: `${created.sku} ${created.name}` });
     res.status(201).json(created);
+  }));
+
+  app.patch('/products/:id', manager, wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'invalid id' });
+    const err = validateProductUpdate(req.body);
+    if (err) return res.status(400).json({ error: err });
+    const { name, price, reorderLevel, categoryId } = req.body;
+    const p = await repo.updateProduct(id, { name, price, reorderLevel, categoryId });
+    await repo.addAudit({ userId: req.user.id, action: 'product.update', entityType: 'product', entityId: id, detail: Object.keys({ name, price, reorderLevel, categoryId }).filter((k) => req.body[k] !== undefined).join(', ') });
+    res.json(p);
   }));
 
   app.patch('/products/:id/stock', manager, wrap(async (req, res) => {

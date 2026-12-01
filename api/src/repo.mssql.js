@@ -5,7 +5,10 @@ const { HttpError } = require('./repo.memory');
 // Escape LIKE wildcards so a search for "50%" or "a_b" matches literally.
 const likeEscape = (q) => q.replace(/[\\%_\[]/g, (c) => '\\' + c);
 
-const COLS = 'Id AS id, Sku AS sku, Name AS name, CAST(Price AS FLOAT) AS price, Quantity AS quantity';
+const FROM = 'dbo.Products p LEFT JOIN dbo.Categories c ON c.Id = p.CategoryId';
+const COLS = 'p.Id AS id, p.Sku AS sku, p.Name AS name, CAST(p.Price AS FLOAT) AS price, p.Quantity AS quantity, p.ReorderLevel AS reorderLevel, p.CategoryId AS categoryId, c.Name AS categoryName';
+// Sort columns come from this whitelist, never from user text.
+const SORT_COL = { name: 'p.Name', sku: 'p.Sku', quantity: 'p.Quantity', price: 'p.Price' };
 
 const USER_COLS = 'Id AS id, Username AS username, Role AS role, CAST(IsActive AS BIT) AS isActive';
 
@@ -57,29 +60,61 @@ async function createMssqlRepo(config) {
         throw e;
       }
     },
-    async list(q = '') {
-      const r = await pool.request()
-        .input('q', sql.NVarChar(120), `%${likeEscape(q)}%`)
-        .query(`SELECT ${COLS} FROM dbo.Products WHERE Name LIKE @q ESCAPE '\\' OR Sku LIKE @q ESCAPE '\\' ORDER BY Name`);
+    async list({ q = '', categoryId, sort = 'name', dir = 'asc', page = 1, pageSize = 25 } = {}) {
+      const order = `${SORT_COL[sort] || 'p.Name'} ${dir === 'desc' ? 'DESC' : 'ASC'}, p.Id ASC`;
+      const where = "(p.Name LIKE @q ESCAPE '\\' OR p.Sku LIKE @q ESCAPE '\\') AND (@cat IS NULL OR p.CategoryId = @cat)";
+      const req = () => pool.request().input('q', sql.NVarChar(120), `%${likeEscape(q)}%`).input('cat', sql.Int, categoryId ?? null);
+      const total = (await req().query(`SELECT COUNT(*) AS n FROM ${FROM} WHERE ${where}`)).recordset[0].n;
+      const r = await req().input('off', sql.Int, (page - 1) * pageSize).input('n', sql.Int, pageSize)
+        .query(`SELECT ${COLS} FROM ${FROM} WHERE ${where} ORDER BY ${order} OFFSET @off ROWS FETCH NEXT @n ROWS ONLY`);
+      return { items: r.recordset, total };
+    },
+    // With no threshold, each product is compared with its own reorder level.
+    async lowStock(threshold) {
+      const r = await pool.request().input('t', sql.Int, threshold ?? null)
+        .query(`SELECT ${COLS} FROM ${FROM} WHERE p.Quantity <= COALESCE(@t, p.ReorderLevel) ORDER BY p.Quantity, p.Id`);
       return r.recordset;
     },
-    async lowStock(threshold) {
-      const r = await pool.request().input('t', sql.Int, threshold)
-        .query(`SELECT ${COLS} FROM dbo.Products WHERE Quantity <= @t ORDER BY Quantity`);
-      return r.recordset;
+    async getProduct(id) {
+      return (await pool.request().input('id', sql.Int, id).query(`SELECT ${COLS} FROM ${FROM} WHERE p.Id = @id`)).recordset[0] || null;
     },
     async create(p) {
       try {
         const r = await pool.request()
           .input('sku', sql.NVarChar(40), p.sku).input('name', sql.NVarChar(120), p.name.trim())
           .input('price', sql.Decimal(10, 2), p.price).input('qty', sql.Int, p.quantity)
-          .query(`INSERT INTO dbo.Products (Sku, Name, Price, Quantity)
-                  OUTPUT INSERTED.Id AS id, INSERTED.Sku AS sku, INSERTED.Name AS name,
-                         CAST(INSERTED.Price AS FLOAT) AS price, INSERTED.Quantity AS quantity
-                  VALUES (@sku, @name, @price, @qty)`);
-        return r.recordset[0];
+          .input('rl', sql.Int, p.reorderLevel ?? 5).input('cat', sql.Int, p.categoryId ?? null)
+          .query(`INSERT INTO dbo.Products (Sku, Name, Price, Quantity, ReorderLevel, CategoryId)
+                  OUTPUT INSERTED.Id AS id VALUES (@sku, @name, @price, @qty, @rl, @cat)`);
+        return await this.getProduct(r.recordset[0].id);
       } catch (e) {
         if (e.number === 2627 || e.number === 2601) throw new HttpError(409, 'sku already exists'); // unique violation
+        if (e.number === 547) throw new HttpError(400, 'unknown category'); // foreign key violation
+        throw e;
+      }
+    },
+    async updateProduct(id, patch) {
+      const sets = []; const rq = pool.request().input('id', sql.Int, id);
+      if (patch.name !== undefined) { sets.push('Name = @name'); rq.input('name', sql.NVarChar(120), patch.name.trim()); }
+      if (patch.price !== undefined) { sets.push('Price = @price'); rq.input('price', sql.Decimal(10, 2), patch.price); }
+      if (patch.reorderLevel !== undefined) { sets.push('ReorderLevel = @rl'); rq.input('rl', sql.Int, patch.reorderLevel); }
+      if (patch.categoryId !== undefined) { sets.push('CategoryId = @cat'); rq.input('cat', sql.Int, patch.categoryId); }
+      try {
+        const r = await rq.query(`UPDATE dbo.Products SET ${sets.join(', ')} OUTPUT INSERTED.Id AS id WHERE Id = @id`);
+        if (!r.recordset.length) throw new HttpError(404, 'product not found');
+      } catch (e) {
+        if (e.number === 547) throw new HttpError(400, 'unknown category');
+        throw e;
+      }
+      return this.getProduct(id);
+    },
+    async listCategories() { return (await pool.request().query('SELECT Id AS id, Name AS name FROM dbo.Categories ORDER BY Name')).recordset; },
+    async createCategory(name) {
+      try {
+        const r = await pool.request().input('n', sql.NVarChar(60), name).query('INSERT INTO dbo.Categories (Name) OUTPUT INSERTED.Id AS id, INSERTED.Name AS name VALUES (@n)');
+        return r.recordset[0];
+      } catch (e) {
+        if (e.number === 2627 || e.number === 2601) throw new HttpError(409, 'category already exists');
         throw e;
       }
     },
@@ -116,7 +151,7 @@ async function createMssqlRepo(config) {
           .input('det', sql.NVarChar(300), `delta ${delta}${reason ? `: ${reason}` : ''}`.slice(0, 300))
           .query("INSERT INTO dbo.AuditLog (UserId, Action, EntityType, EntityId, Detail) VALUES (@u, @a, 'product', @id, @det)");
         await tx.commit();
-        return upd.recordset[0];
+        return await this.getProduct(id);
       } catch (e) {
         if (!(e instanceof HttpError)) { try { await tx.rollback(); } catch (_) {} }
         throw e;

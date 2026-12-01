@@ -2,10 +2,12 @@
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 
 function createMemoryRepo(seed = [], userSeed = []) {
-  let rows = seed.map((r) => ({ ...r }));
+  let rows = seed.map((r) => ({ categoryId: null, reorderLevel: 5, ...r }));
+  const view = (r) => ({ id: r.id, sku: r.sku, name: r.name, price: r.price, quantity: r.quantity, reorderLevel: r.reorderLevel, categoryId: r.categoryId, categoryName: (categories.find((c) => c.id === r.categoryId) || {}).name ?? null });
   let nextId = rows.reduce((m, r) => Math.max(m, r.id), 0) + 1;
   const movements = []; // newest last; mirrors dbo.StockMovements
   let nextMovementId = 1;
+  const categories = []; let nextCategoryId = 1;
   const audit = []; // append-only: there is deliberately no update or delete method
   let nextAuditId = 1;
   const users = userSeed.map((u) => ({ isActive: true, ...u }));
@@ -32,17 +34,36 @@ function createMemoryRepo(seed = [], userSeed = []) {
       Object.assign(u, next);
       return pub(u);
     },
-    async list(q = '') {
+    async list({ q = '', categoryId, sort = 'name', dir = 'asc', page = 1, pageSize = 25 } = {}) {
       const s = q.toLowerCase();
-      return rows.filter((r) => !s || r.name.toLowerCase().includes(s) || r.sku.toLowerCase().includes(s))
-                 .sort((a, b) => a.name.localeCompare(b.name));
+      const hit = rows.filter((r) => (!s || r.name.toLowerCase().includes(s) || r.sku.toLowerCase().includes(s)) && (categoryId === undefined || r.categoryId === categoryId));
+      const cmp = { name: (x, y) => x.name.localeCompare(y.name), sku: (x, y) => x.sku.localeCompare(y.sku), quantity: (x, y) => x.quantity - y.quantity, price: (x, y) => x.price - y.price }[sort];
+      hit.sort((x, y) => (cmp(x, y) || x.id - y.id) * (dir === 'desc' ? -1 : 1));
+      return { items: hit.slice((page - 1) * pageSize, page * pageSize).map(view), total: hit.length };
     },
-    async lowStock(threshold) { return rows.filter((r) => r.quantity <= threshold).sort((a, b) => a.quantity - b.quantity); },
+    // With no threshold, each product is compared with its own reorder level.
+    async lowStock(threshold) {
+      return rows.filter((r) => r.quantity <= (threshold ?? r.reorderLevel)).sort((a, b) => a.quantity - b.quantity || a.id - b.id).map(view);
+    },
+    async getProduct(id) { const r = rows.find((x) => x.id === id); return r ? view(r) : null; },
     async create(p) {
       if (rows.some((r) => r.sku.toLowerCase() === p.sku.toLowerCase())) throw new HttpError(409, 'sku already exists');
-      const row = { id: nextId++, sku: p.sku, name: p.name.trim(), price: p.price, quantity: p.quantity };
+      if (p.categoryId != null && !categories.some((c) => c.id === p.categoryId)) throw new HttpError(400, 'unknown category');
+      const row = { id: nextId++, sku: p.sku, name: p.name.trim(), price: p.price, quantity: p.quantity, reorderLevel: p.reorderLevel ?? 5, categoryId: p.categoryId ?? null };
       rows.push(row);
-      return { ...row };
+      return view(row);
+    },
+    async updateProduct(id, patch) {
+      const r = rows.find((x) => x.id === id);
+      if (!r) throw new HttpError(404, 'product not found');
+      if (patch.categoryId != null && !categories.some((c) => c.id === patch.categoryId)) throw new HttpError(400, 'unknown category');
+      for (const k of ['name', 'price', 'reorderLevel', 'categoryId']) if (patch[k] !== undefined) r[k] = k === 'name' ? patch[k].trim() : patch[k];
+      return view(r);
+    },
+    async listCategories() { return categories.map((c) => ({ ...c })).sort((a, b) => a.name.localeCompare(b.name)); },
+    async createCategory(name) {
+      if (categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) throw new HttpError(409, 'category already exists');
+      const c = { id: nextCategoryId++, name }; categories.push(c); return { ...c };
     },
     async adjustStock(id, delta, { type, reason, userId } = {}) {
       const row = rows.find((r) => r.id === id);
@@ -52,7 +73,7 @@ function createMemoryRepo(seed = [], userSeed = []) {
       const m = { id: nextMovementId++, productId: id, delta, type: type ?? (delta > 0 ? 'receive' : 'issue'), reason: reason ?? null, userId: userId ?? null, createdAt: new Date().toISOString() };
       movements.push(m);
       audit.push({ id: nextAuditId++, userId: m.userId, action: 'stock.' + m.type, entityType: 'product', entityId: id, detail: `delta ${delta}${reason ? `: ${reason}` : ''}`, createdAt: m.createdAt });
-      return { ...row };
+      return view(row);
     },
     async addAudit({ userId, action, entityType, entityId, detail }) {
       audit.push({ id: nextAuditId++, userId: userId ?? null, action, entityType, entityId: entityId ?? null, detail: detail ?? null, createdAt: new Date().toISOString() });

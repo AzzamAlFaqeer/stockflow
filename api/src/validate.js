@@ -8,6 +8,26 @@ function validateProduct(b) {
   if (typeof b.name !== 'string' || b.name.trim().length < 2 || b.name.length > 120) return 'name must be 2-120 characters';
   if (typeof b.price !== 'number' || !(b.price >= 0) || b.price > MAX_PRICE) return 'price must be a number from 0 to 99999999.99';
   if (b.quantity !== undefined && (!Number.isInteger(b.quantity) || b.quantity < 0 || b.quantity > MAX_QTY)) return 'quantity must be an integer from 0 to 1000000000';
+  const extra = validateProductExtras(b);
+  if (extra) return extra;
+  return null;
+}
+const MAX_REORDER = 1000000;
+function validateProductExtras(b) {
+  if (b.reorderLevel !== undefined && (!Number.isInteger(b.reorderLevel) || b.reorderLevel < 0 || b.reorderLevel > MAX_REORDER)) return 'reorderLevel must be an integer from 0 to 1000000';
+  if (b.categoryId !== undefined && b.categoryId !== null && (!Number.isInteger(b.categoryId) || b.categoryId <= 0)) return 'categoryId must be a positive integer or null';
+  return null;
+}
+function validateProductUpdate(b) {
+  if (!b || typeof b !== 'object') return 'body must be a JSON object';
+  const keys = ['name', 'price', 'reorderLevel', 'categoryId'];
+  if (!keys.some((k) => b[k] !== undefined)) return 'send at least one of name, price, reorderLevel, categoryId';
+  if (b.name !== undefined && (typeof b.name !== 'string' || b.name.trim().length < 2 || b.name.length > 120)) return 'name must be 2-120 characters';
+  if (b.price !== undefined && (typeof b.price !== 'number' || !(b.price >= 0) || b.price > MAX_PRICE)) return 'price must be a number from 0 to 99999999.99';
+  return validateProductExtras(b);
+}
+function validateCategory(b) {
+  if (!b || typeof b.name !== 'string' || b.name.trim().length < 2 || b.name.trim().length > 60) return 'name must be 2-60 characters';
   return null;
 }
 const MOVEMENT_TYPES = ['receive', 'issue', 'adjust', 'count'];
@@ -40,3 +60,5 @@ function validateUserUpdate(b) {
 }
 module.exports.validateNewUser = validateNewUser;
 module.exports.validateUserUpdate = validateUserUpdate;
+module.exports.validateProductUpdate = validateProductUpdate;
+module.exports.validateCategory = validateCategory;

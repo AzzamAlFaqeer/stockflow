@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/api_exception.dart';
 import '../../core/format.dart';
 import '../../core/labels.dart';
 import '../../models/models.dart';
@@ -19,6 +20,44 @@ class ProductDetailScreen extends ConsumerStatefulWidget {
 class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
   late Product _p = widget.initial;
 
+  Future<void> _toggleArchive() async {
+    final archive = !_p.isArchived;
+    if (archive && _p.quantity != 0) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('لا يمكن الأرشفة بعد'),
+          content: Text('كمية هذا المنتج ${count(_p.quantity)}. سجّل حركة صرف أو جرد حتى تصبح الكمية صفرًا ثم أرشفه.'),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسنًا'))],
+        ),
+      );
+      return;
+    }
+    if (archive) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('أرشفة ${_p.name}؟'),
+          content: const Text('يختفي من القوائم والتقارير، ويبقى سجل حركاته، ويمكنك استعادته لاحقًا.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('أرشفة')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    try {
+      final updated = await ref.read(apiProvider).setProductArchived(_p.id, archive);
+      if (!mounted) return;
+      setState(() => _p = updated);
+      refreshStock(ref, productId: _p.id);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(archive ? 'تمت الأرشفة' : 'تمت الاستعادة')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final canEdit = ref.watch(sessionProvider).user?.canEdit ?? false;
@@ -29,6 +68,12 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
         title: Text(_p.name),
         actions: [
           if (canEdit)
+            IconButton(
+              tooltip: _p.isArchived ? 'استعادة المنتج' : 'أرشفة المنتج',
+              icon: Icon(_p.isArchived ? Icons.unarchive_outlined : Icons.archive_outlined),
+              onPressed: _toggleArchive,
+            ),
+          if (canEdit && !_p.isArchived)
             IconButton(
               tooltip: 'تعديل',
               icon: const Icon(Icons.edit_outlined),
@@ -43,7 +88,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
             ),
         ],
       ),
-      floatingActionButton: canEdit
+      floatingActionButton: canEdit && !_p.isArchived
           ? FloatingActionButton.extended(
               icon: const Icon(Icons.swap_vert),
               label: const Text('حركة مخزون'),
@@ -57,6 +102,14 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
             )
           : null,
       body: ListView(padding: const EdgeInsets.all(16), children: [
+        if (_p.isArchived)
+          Card(
+            color: scheme.secondaryContainer,
+            child: const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text('هذا المنتج مؤرشف: مخفي من القوائم والتقارير الحالية، وسجل حركاته محفوظ. استعده لتعديله أو تحريك مخزونه.'),
+            ),
+          ),
         Card(
           color: _p.isLow ? scheme.errorContainer : null,
           child: Padding(

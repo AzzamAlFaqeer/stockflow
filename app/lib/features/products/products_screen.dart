@@ -91,6 +91,12 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
               ],
               onChanged: notifier.setCategory,
             ),
+            const SizedBox(width: 8),
+            FilterChip(
+              label: const Text('المؤرشفة'),
+              selected: query.archivedOnly,
+              onSelected: notifier.setArchivedOnly,
+            ),
             const SizedBox(width: 16),
             const Text('ترتيب: '),
             DropdownButton<String>(
@@ -111,7 +117,7 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
             value: page,
             onRetry: () => ref.invalidate(productsProvider),
             isEmpty: (p) => p.items.isEmpty,
-            emptyMessage: query.q.isNotEmpty || query.categoryId != null ? 'لا نتائج مطابقة للبحث' : 'لا توجد منتجات بعد',
+            emptyMessage: query.archivedOnly ? 'لا توجد منتجات مؤرشفة' : query.q.isNotEmpty || query.categoryId != null ? 'لا نتائج مطابقة للبحث' : 'لا توجد منتجات بعد',
             emptyIcon: Icons.search_off,
             builder: (p) => RefreshIndicator(
               onRefresh: () async {

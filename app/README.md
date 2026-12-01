@@ -1,17 +1,15 @@
-# stockflow_app
+# StockFlow app (Flutter)
 
-A new Flutter project.
+Arabic-first RTL client for the StockFlow API (`../api`, contract in `../docs/API.md`).
 
-## Getting Started
+```
+flutter pub get
+flutter run --dart-define=API_URL=http://10.0.2.2:3000        # Android emulator
+flutter run -d chrome --dart-define=API_URL=http://localhost:3000
+flutter test
+flutter analyze --no-fatal-infos
+```
 
-This project is a starting point for a Flutter application.
+Demo login (API started in demo mode): `demo-admin`, `demo-manager`, `demo-viewer`, password `demo-password-123`. Synthetic data only.
 
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Layout: see `../docs/ARCHITECTURE.md`.

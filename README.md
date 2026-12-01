@@ -44,13 +44,14 @@ cd app && flutter run --dart-define=API_URL=http://10.0.2.2:3000
 ## Tests
 ```bash
 cd api && npm test        # 10 API tests on the in-memory repository, plus 3 SQL Server tests when DB_SERVER is set
-cd app && flutter test    # 5 tests: client, error mapping, widget flows
+cd app && flutter test    # 8 tests: client, error mapping, widget flows (+3 opt-in, skipped by default)
 ```
 CI runs both on every push (`.github/workflows/ci.yml`).
 
 ## Honest status
+See `docs/PROJECT_STATUS.md` for the verified / not verified / remaining table.
 - The SQL Server repository (`api/src/repo.mssql.js`) and `database/schema.sql` are written and the module loads, but the automated tests use the in-memory repository. Run the schema and the API against a real SQL Server before relying on them.
-- Tests (last run locally, not in CI): API 10 on the in-memory repo plus 3 SQL Server integration tests, run against a real SQL Server 2022 Developer instance (13 of 13 passed). Flutter 6 widget/unit tests, plus opt-in tests: screenshots (`SCREENSHOT=1`) and a widget harness that drives the real screens over real HTTP against a running API (`LIVE_API=...`). See `docs/LOCAL_SQLSERVER_TESTING.md`. CI runs neither the SQL tests nor the opt-in ones.
+- Tests (last run locally, not in CI): API 10 on the in-memory repo plus 3 SQL Server integration tests, run against a real SQL Server 2022 Developer instance (13 of 13 passed). Flutter 8 widget/unit tests (all run locally, not on a device), plus opt-in tests: screenshots (`SCREENSHOT=1`) and a widget harness that drives the real screens over real HTTP against a running API (`LIVE_API=...`). See `docs/LOCAL_SQLSERVER_TESTING.md`. CI runs neither the SQL tests nor the opt-in ones.
 - The Flutter app was never run on a device, emulator or browser. The live harness is a `flutter test` widget run, not a device run.
 - `docker-compose.yml` (SQL Server + schema init + API) is written but has not been run. The Flutter web build was not run in CI-like conditions and the app was not run on an emulator or device.
 - Security notes: queries are parameterised; search treats `%` and `_` literally; numbers are range-checked to fit the column types; bad JSON gets a JSON 400. CORS defaults to `*` (set `CORS_ORIGIN` to restrict it). There is no authentication or rate limiting, so do not expose this API to the internet as is.

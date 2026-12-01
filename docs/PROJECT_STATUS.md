@@ -17,7 +17,8 @@ Last updated with the commit that added this file. Everything below was run by t
 | Flutter app vs the phase 1 API | BROKEN until the login screen is built | The existing app sends no token, so every call now gets 401. Needs the login screen and token handling (UI phase) |
 | Stock movements with type and user, audit log (phase 2) | Implemented, verified on the in-memory repository | `npm test`: 27 pass (5 new in `movements.test.js`): types match the sign of the delta, adjust and count need a reason, refused changes leave no rows, audit log is admin-only, newest first, pageable, with no write routes |
 | SQL side of phase 2 (Type/UserId columns, AuditLog table, append-only triggers, joined history) | Written, NOT run | Needs a SQL Server; 2 more integration tests exist (skipped without `DB_SERVER`), including a check that the triggers refuse UPDATE and DELETE. Validated only when the CI SQL job lands |
-| Pagination | Not implemented | Planned |
+| Categories, per-product reorder level, product edit, paging and sorting (phase 3) | Implemented, verified on the in-memory repository | `npm test`: 32 pass (5 new in `catalog.test.js`). `GET /products` now returns `{items, total, page, pageSize}` (breaking change for the old app), with `sort`, `dir`, `categoryId`, `q` |
+| SQL side of phase 3 (Categories table, ReorderLevel/CategoryId columns, OFFSET/FETCH paging, whitelisted sort) | Written, NOT run | Needs a SQL Server; 1 more integration test exists (skipped without `DB_SERVER`) |
 
 ## Fixed during review
 - Search treated `%` and `_` as wildcards. Now literal.

@@ -52,3 +52,21 @@ test('answers CORS preflight with 204', () => withServer(async (call) => {
   const res = await call('OPTIONS', '/products');
   assert.equal(res.status, 204);
 }));
+
+test('records stock movements and returns them newest first', () => withServer(async (call) => {
+  await call('PATCH', '/products/1/stock', { delta: 5, reason: 'delivery' });
+  await call('PATCH', '/products/1/stock', { delta: -2 });
+  const h = await call('GET', '/products/1/history');
+  assert.equal(h.status, 200);
+  assert.deepEqual(h.body.map((m) => m.delta), [-2, 5]);
+  assert.equal(h.body[1].reason, 'delivery');
+  assert.equal(h.body[0].reason, null);
+}));
+
+test('history rejects bad input and unknown products', () => withServer(async (call) => {
+  assert.equal((await call('GET', '/products/999/history')).status, 404);
+  assert.equal((await call('GET', '/products/abc/history')).status, 400);
+  assert.equal((await call('GET', '/products/1/history?limit=0')).status, 400);
+  await call('PATCH', '/products/1/stock', { delta: -99 }); // fails: not enough stock
+  assert.deepEqual((await call('GET', '/products/1/history')).body, []);
+}));

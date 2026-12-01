@@ -1,0 +1,36 @@
+// Runs only when DB_SERVER is set (a SQL Server with database/schema.sql applied).
+// Example: DB_SERVER=localhost DB_USER=sa DB_PASSWORD=... DB_TRUST_CERT=true npm test
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const skip = process.env.DB_SERVER ? false : 'DB_SERVER not set (needs a real SQL Server)';
+
+async function repo() {
+  const { createMssqlRepo } = require('../src/repo.mssql');
+  return createMssqlRepo({
+    server: process.env.DB_SERVER, database: process.env.DB_NAME || 'stockflow',
+    user: process.env.DB_USER, password: process.env.DB_PASSWORD,
+    options: { encrypt: process.env.DB_ENCRYPT !== 'false', trustServerCertificate: process.env.DB_TRUST_CERT === 'true' },
+  });
+}
+
+test('sql: create, duplicate sku, adjust stock and history', { skip }, async () => {
+  const r = await repo();
+  const sku = 'IT-' + Date.now();
+  const p = await r.create({ sku, name: 'Integration item', price: 9.5, quantity: 4 });
+  await assert.rejects(r.create({ sku, name: 'dup', price: 1, quantity: 0 }), (e) => e.status === 409);
+  const after = await r.adjustStock(p.id, 3, 'test delivery');
+  assert.equal(after.quantity, 7);
+  await assert.rejects(r.adjustStock(p.id, -100), (e) => e.status === 409);
+  await assert.rejects(r.adjustStock(999999999, 1), (e) => e.status === 404);
+  const h = await r.history(p.id);
+  assert.equal(h.length, 1); // the failed adjustment must not leave a history row
+  assert.equal(h[0].delta, 3);
+  assert.equal(h[0].reason, 'test delivery');
+});
+
+test('sql: search is parameterised (quote in query is harmless)', { skip }, async () => {
+  const r = await repo();
+  const rows = await r.list("'; DROP TABLE dbo.Products; --");
+  assert.ok(Array.isArray(rows));
+  assert.ok((await r.list('')).length >= 0);
+});

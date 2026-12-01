@@ -34,3 +34,12 @@ test('sql: search is parameterised (quote in query is harmless)', { skip }, asyn
   assert.ok(Array.isArray(rows));
   assert.ok((await r.list('')).length >= 0);
 });
+
+test('sql: % and _ in a search match literally, not as wildcards', { skip }, async () => {
+  const r = await repo();
+  const tag = 'W' + Date.now();
+  await r.create({ sku: tag + '-A', name: tag + ' 50% off', price: 1, quantity: 1 });
+  await r.create({ sku: tag + '-B', name: tag + ' 50x off', price: 1, quantity: 1 });
+  assert.equal((await r.list(tag + ' 50%')).length, 1);
+  assert.equal((await r.list(tag + ' 5_ off')).length, 0);
+});

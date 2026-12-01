@@ -14,7 +14,7 @@ async function withServer(fn) {
     const res = await fetch(base + path, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
     return { status: res.status, body: res.status === 204 ? null : await res.json() };
   };
-  try { await fn(call); } finally { server.close(); }
+  try { await fn(call, base); } finally { server.close(); }
 }
 
 test('lists products and searches by name or sku', () => withServer(async (call) => {
@@ -69,4 +69,17 @@ test('history rejects bad input and unknown products', () => withServer(async (c
   assert.equal((await call('GET', '/products/1/history?limit=0')).status, 400);
   await call('PATCH', '/products/1/stock', { delta: -99 }); // fails: not enough stock
   assert.deepEqual((await call('GET', '/products/1/history')).body, []);
+}));
+
+test('out-of-range numbers give a 400 instead of reaching the database', () => withServer(async (call) => {
+  assert.equal((await call('POST', '/products', { sku: 'BIG-1', name: 'Too pricey', price: 1e12 })).status, 400);
+  assert.equal((await call('POST', '/products', { sku: 'BIG-2', name: 'Too many', price: 1, quantity: 3e9 })).status, 400);
+  assert.equal((await call('PATCH', '/products/2/stock', { delta: 3e9 })).status, 400);
+}));
+
+test('malformed JSON gets a JSON 400 with no stack trace', () => withServer(async (call, base) => {
+  const res = await fetch(base + '/products', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{bad json' });
+  assert.equal(res.status, 400);
+  const text = await res.text();
+  assert.deepEqual(JSON.parse(text), { error: 'invalid JSON' });
 }));

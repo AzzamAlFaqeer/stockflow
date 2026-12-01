@@ -1,3 +1,4 @@
+import 'change_password_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/labels.dart';
@@ -49,6 +50,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               padding: const EdgeInsetsDirectional.only(end: 4),
               child: Text('${user.username} · ${roleLabel(user.role)}', style: Theme.of(context).textTheme.bodySmall),
             ),
+          ),
+          IconButton(
+            tooltip: 'تغيير كلمة المرور',
+            icon: const Icon(Icons.lock_outline),
+            onPressed: () => showChangePasswordDialog(context),
           ),
           IconButton(
             tooltip: 'تسجيل الخروج',

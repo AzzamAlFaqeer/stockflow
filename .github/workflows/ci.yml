@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with: { channel: stable }
-      - run: flutter pub get && flutter test
+      - run: flutter pub get && flutter analyze --no-fatal-infos && flutter test
         working-directory: app
   # Runs the full API suite against a real SQL Server 2022, including the
   # integration tests that are skipped locally without DB_SERVER.

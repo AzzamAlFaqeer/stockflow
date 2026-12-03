@@ -66,13 +66,22 @@ for s in json.load(open(sys.argv[1])):
     elif "mark" in s:
         print("MARK", s["mark"], flush=True)
     elif "tap" in s:
-        n = find(s["tap"])
+        n = find(s["tap"], tries=2 if s.get("scroll") else 6)
+        for _ in range(5 if s.get("scroll") else 0):
+            if n: break
+            adb("shell", "input", "swipe", str(W//2), str(int(H*.75)), str(W//2), str(int(H*.35)), "400")
+            time.sleep(1.2)
+            n = find(s["tap"], tries=1)
         if n: tap(n); print("tapped", s["tap"], flush=True)
         else: print("MISSING tap", s["tap"], [(x["text"] or x["desc"])[:30] for x in nodes() if x["text"] or x["desc"]][:25], flush=True)
         time.sleep(s.get("settle", 1.8))
     elif "type" in s:
-        label, text = s["type"]
-        n = find(label)
+        label, text = s["type"][:2]
+        idx = s["type"][2] if len(s["type"]) > 2 else 0
+        n = find(label, tries=3)
+        if not n:
+            ed = [x for x in nodes() if "EditText" in x["cls"]]
+            n = ed[idx] if len(ed) > idx else None
         if n:
             tap(n); time.sleep(0.6)
             adb("shell", "input", "text", text.replace(" ", "%s"))

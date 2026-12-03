@@ -43,11 +43,11 @@ def nodes():
                     "w": x2 - x1, "h": y2 - y1})
     return res
 
-def find(label, tries=6):
+def find(label, tries=6, bottom=False):
     for _ in range(tries):
-        for n in nodes():
-            if norm(label) in norm(n["text"]) or norm(label) in norm(n["desc"]):
-                return n
+        hits = [n for n in nodes() if norm(label) in norm(n["text"]) or norm(label) in norm(n["desc"])]
+        if hits:
+            return max(hits, key=lambda n: n["cy"]) if bottom else hits[0]
         time.sleep(1)
     return None
 
@@ -66,7 +66,7 @@ for s in json.load(open(sys.argv[1])):
     elif "mark" in s:
         print("MARK", s["mark"], flush=True)
     elif "tap" in s:
-        n = find(s["tap"], tries=2 if s.get("scroll") else 6)
+        n = find(s["tap"], tries=2 if s.get("scroll") else 6, bottom=bool(s.get("bottom")))
         for _ in range(5 if s.get("scroll") else 0):
             if n: break
             adb("shell", "input", "swipe", str(W//2), str(int(H*.75)), str(W//2), str(int(H*.35)), "400")

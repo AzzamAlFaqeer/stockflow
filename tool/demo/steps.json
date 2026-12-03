@@ -40,7 +40,8 @@
  },
  {
   "tap": "المنتجات",
-  "settle": 3
+  "settle": 3,
+  "bottom": true
  },
  {
   "mark": "products"
@@ -55,7 +56,7 @@
   "swipe": "down"
  },
  {
-  "tap": "·",
+  "tap": "USB-C-1M",
   "settle": 3
  },
  {
@@ -67,10 +68,6 @@
  {
   "tap": "حركة مخزون",
   "settle": 2.5
- },
- {
-  "tap": "زيادة",
-  "settle": 1
  },
  {
   "typefirst": "25"
@@ -89,11 +86,9 @@
   "wait": 1
  },
  {
-  "back": true
- },
- {
   "tap": "التقارير",
-  "settle": 3
+  "settle": 3,
+  "bottom": true
  },
  {
   "mark": "reports"
@@ -106,14 +101,16 @@
  },
  {
   "tap": "المستخدمون",
-  "settle": 3
+  "settle": 3,
+  "bottom": true
  },
  {
   "mark": "users"
  },
  {
   "tap": "السجل",
-  "settle": 3
+  "settle": 3,
+  "bottom": true
  },
  {
   "mark": "audit"

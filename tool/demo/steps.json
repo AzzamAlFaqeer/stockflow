@@ -1,18 +1,134 @@
 [
- {"wait": 3}, {"mark": "login"},
- {"type": ["اسم المستخدم", "demo-admin"]},
- {"type": ["كلمة المرور", "demo-password-123"]},
- {"tap": "تسجيل الدخول", "settle": 4},
- {"mark": "dashboard"}, {"wait": 3},
- {"swipe": "up"}, {"wait": 1.5}, {"swipe": "down"},
- {"tap": "المنتجات", "settle": 3}, {"mark": "products"},
- {"swipe": "up"}, {"wait": 1.5}, {"swipe": "down"},
- {"tap": "·", "settle": 3}, {"mark": "product-detail"}, {"wait": 2},
- {"tap": "حركة مخزون", "settle": 2.5}, {"tap": "زيادة", "settle": 1},
- {"typefirst": "25"}, {"wait": 1}, {"tap": "تسجيل الحركة", "settle": 3},
- {"back": true}, {"wait": 1}, {"back": true},
- {"tap": "التقارير", "settle": 3}, {"mark": "reports"}, {"swipe": "up"}, {"wait": 1.5},
- {"tap": "المستخدمون", "settle": 3}, {"mark": "users"},
- {"tap": "السجل", "settle": 3}, {"mark": "audit"}, {"wait": 2},
- {"tap": "تسجيل الخروج", "settle": 3}, {"mark": "logged-out"}, {"wait": 2}
+ {
+  "wait": 3
+ },
+ {
+  "mark": "login"
+ },
+ {
+  "type": [
+   "أدخل اسم المستخدم",
+   "demo-admin",
+   0
+  ]
+ },
+ {
+  "type": [
+   "أدخل كلمة المرور",
+   "demo-password-123",
+   1
+  ]
+ },
+ {
+  "tap": "تسجيل الدخول",
+  "settle": 4
+ },
+ {
+  "mark": "dashboard"
+ },
+ {
+  "wait": 3
+ },
+ {
+  "swipe": "up"
+ },
+ {
+  "wait": 1.5
+ },
+ {
+  "swipe": "down"
+ },
+ {
+  "tap": "المنتجات",
+  "settle": 3
+ },
+ {
+  "mark": "products"
+ },
+ {
+  "swipe": "up"
+ },
+ {
+  "wait": 1.5
+ },
+ {
+  "swipe": "down"
+ },
+ {
+  "tap": "·",
+  "settle": 3
+ },
+ {
+  "mark": "product-detail"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tap": "حركة مخزون",
+  "settle": 2.5
+ },
+ {
+  "tap": "زيادة",
+  "settle": 1
+ },
+ {
+  "typefirst": "25"
+ },
+ {
+  "wait": 1
+ },
+ {
+  "tap": "تسجيل الحركة",
+  "settle": 3
+ },
+ {
+  "back": true
+ },
+ {
+  "wait": 1
+ },
+ {
+  "back": true
+ },
+ {
+  "tap": "التقارير",
+  "settle": 3
+ },
+ {
+  "mark": "reports"
+ },
+ {
+  "swipe": "up"
+ },
+ {
+  "wait": 1.5
+ },
+ {
+  "tap": "المستخدمون",
+  "settle": 3
+ },
+ {
+  "mark": "users"
+ },
+ {
+  "tap": "السجل",
+  "settle": 3
+ },
+ {
+  "mark": "audit"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "tap": "تسجيل الخروج",
+  "settle": 3
+ },
+ {
+  "mark": "logged-out"
+ },
+ {
+  "wait": 2
+ }
 ]

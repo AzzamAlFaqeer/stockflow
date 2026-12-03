@@ -13,7 +13,14 @@ Step forms (JSON objects):
   {"mark": "name"}                    print a marker line into the log
 A step that cannot find its target is logged (with visible labels) and skipped.
 """
-import json, re, subprocess, sys, time, xml.etree.ElementTree as ET
+import json, re, subprocess, sys, time, unicodedata, xml.etree.ElementTree as ET
+
+_INVIS = re.compile('[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff\u0640]')
+def norm(x):
+    x = unicodedata.normalize('NFKC', x or '')
+    x = ''.join(c for c in unicodedata.normalize('NFD', x) if not unicodedata.combining(c))
+    x = re.sub('[\u0622\u0623\u0625]', '\u0627', x).replace('\u0649', '\u064a').replace('\u0629', '\u0647')
+    return re.sub(r'[^\w\u00b7]+', '', x).lower()
 
 def adb(*a, out=False):
     r = subprocess.run(["adb", *a], capture_output=True, text=True)
@@ -39,7 +46,7 @@ def nodes():
 def find(label, tries=6):
     for _ in range(tries):
         for n in nodes():
-            if label in n["text"] or label in n["desc"]:
+            if norm(label) in norm(n["text"]) or norm(label) in norm(n["desc"]):
                 return n
         time.sleep(1)
     return None

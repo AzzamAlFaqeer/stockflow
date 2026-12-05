@@ -8,6 +8,12 @@ Flutter app  --HTTP/JSON-->  Express API  --parameterised T-SQL-->  SQL Server
  (app/)                       (api/)                                 (database/)
 ```
 
+## Demo
+
+[Silent demo video (mp4)](docs/stockflow-demo.mp4), 0.8 MB. Screen recording of the app with synthetic demo data, not recorded on a physical phone.
+
+Not covered by the video: the Android app on a device (not run on a device or emulator), and the SQL Server paths (the demo uses the in-memory demo API).
+
 ## Screenshots
 Taken from the running Flutter web build against the demo API (synthetic data), in a real browser (headless Chrome).
 
